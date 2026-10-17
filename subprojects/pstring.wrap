@@ -1,0 +1,8 @@
+[wrap-file]
+directory = pstring-1.5
+source_url = https://github.com/pjjov/pstring/archive/refs/tags/v1.5.tar.gz
+source_filename = pstring-v1.5.tar.gz
+source_hash = 64f4bac48ea00630b1ec1d9c1babb6e91cacefc42cf7a7e593bfb13ac5eaac51
+
+[provide]
+dependency_names = pstring

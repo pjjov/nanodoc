@@ -1,0 +1,8 @@
+[wrap-file]
+directory = libiter-2.0.1
+source_url = https://github.com/pjjov/libiter/archive/refs/tags/v2.0.1.tar.gz
+source_filename = libiter-v2.0.1.tar.gz
+source_hash = fd3e7dc99b07056433805d8bb444a362822f1bef2019d0a0455cf639f8e6375f
+
+[provide]
+dependency_names = libiter
