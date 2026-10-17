@@ -6,7 +6,7 @@
 #
 # Look at the COPYING file for more information.
 
-project('nanodoc', 'c', version: '0.1.0')
+project('nanodoc', 'c', version: '1.0')
 
 allocator_t_dep = dependency('allocator_t', required: true)
 cpolyfill_dep = dependency('cpolyfill', required: true)
