@@ -1,0 +1,126 @@
+.TH "SAMPLE LIBRARY" "3"
+.SH NAME
+Sample library \- A tiny library used to test nanodoc.
+.SH DESCRIPTION
+.PP
+A tiny library used to test \fBnanodoc\fR.
+.IP \(bu 2
+first
+.IP \(bu 2
+second
+.PP
+.RS 4
+.nf
+int x = 1;
+.fi
+.RE
+.SH BASICS
+.SS sample_add
+.PP
+.nf
+\fBint sample_add(int a, int b);\fR
+.fi
+.PP
+Adds two numbers.
+.PP
+Longer description with \fBcode\fR.
+.PP
+\fBParameters\fR
+.TP
+\fIa\fR
+first operand
+.TP
+\fIb\fR
+second operand
+.PP
+\fBReturns\fR
+.PP
+the sum
+.PP
+\fBErrors\fR
+.PP
+none
+.SS sample_print
+.PP
+.nf
+\fBint sample_print(const char *msg);
+int sample_fprint(void *stream, const char *msg, ...);\fR
+.fi
+.PP
+Prints a message.
+.SH TYPES
+.SS sample_point
+.PP
+.nf
+\fBtypedef struct sample_point {
+    int x;
+    int y;
+    char name[16], *alias;
+} sample_point;\fR
+.fi
+.PP
+A point.
+.PP
+\fBReturns\fR
+.PP
+multi
+line
+.SS sample_cb
+.PP
+.nf
+\fBtypedef int (*sample_cb)(void *user, const char *argv[]);\fR
+.fi
+.PP
+Callback type.
+.SS sample_color
+.PP
+.nf
+\fBenum sample_color {
+    SAMPLE_RED,
+    SAMPLE_GREEN = 5,
+    SAMPLE_BLUE,
+};\fR
+.fi
+.PP
+Color enum
+.SS SAMPLE_MAX
+.PP
+.nf
+\fB#define SAMPLE_MAX 100\fR
+.fi
+.PP
+Max value.
+.SS SAMPLE_SQUARE
+.PP
+.nf
+\fB#define SAMPLE_SQUARE(x)\fR
+.fi
+.PP
+Square macro.
+.SS sample_twice
+.PP
+.nf
+\fBstatic inline int sample_twice(int v);\fR
+.fi
+.PP
+Inline helper.
+.SH GENERICS
+.SS vecnew
+.PP
+.nf
+\fBvec(T) vecnew(type T, allocator_t *allocator);\fR
+.fi
+.PP
+Creates a vector.
+.PP
+\fBParameters\fR
+.TP
+\fIT\fR
+item type
+.SS sample_counter
+.PP
+.nf
+\fBextern int sample_counter;\fR
+.fi
+.PP
+Counter.

@@ -1,0 +1,272 @@
+{
+  "modules": [
+    {
+      "id": "sample",
+      "name": "Sample library",
+      "path": "test\/sample.h",
+      "content": "A tiny library used to test **nanodoc**.\n\n- first\n- second\n\n```c\nint x = 1;\n```",
+      "groups": [{"name": "Basics", "entries": ["sample_add", "sample_print"]}, {"name": "Types", "entries": ["sample_point", "sample_cb", "sample_color", "sample_max", "sample_square", "sample_twice"]}, {"name": "Generics", "entries": ["vecnew", "sample_counter"]}],
+      "entries": [
+        {
+          "id": "sample_add",
+          "name": "sample_add",
+          "kind": "function",
+          "group": "Basics",
+          "loc": {"file": "test\/sample.h", "line": 26},
+          "summary": "Adds two numbers.",
+          "content": "Adds two numbers.\n\nLonger description with `code`.",
+          "prototype": "int sample_add(int a, int b);",
+          "decls": [
+            {
+              "kind": "function",
+              "name": "sample_add",
+              "text": "int sample_add(int a, int b);",
+              "return_type": "int",
+              "target": "",
+              "params": [{"name": "a", "type": "int", "variadic": false}, {"name": "b", "type": "int", "variadic": false}],
+              "members": []
+            }
+          ],
+          "params": [{"name": "a", "type": "int", "description": "first operand"}, {"name": "b", "type": "int", "description": "second operand"}],
+          "returns": "the sum",
+          "errors": "none",
+          "throws": ""
+        },
+        {
+          "id": "sample_print",
+          "name": "sample_print",
+          "kind": "function",
+          "group": "Basics",
+          "loc": {"file": "test\/sample.h", "line": 36},
+          "summary": "Prints a message.",
+          "content": "Prints a message.",
+          "prototype": "int sample_print(const char *msg);\nint sample_fprint(void *stream, const char *msg, ...);",
+          "decls": [
+            {
+              "kind": "function",
+              "name": "sample_print",
+              "text": "int sample_print(const char *msg);",
+              "return_type": "int",
+              "target": "",
+              "params": [{"name": "msg", "type": "const char *", "variadic": false}],
+              "members": []
+            },
+            {
+              "kind": "function",
+              "name": "sample_fprint",
+              "text": "int sample_fprint(void *stream, const char *msg, ...);",
+              "return_type": "int",
+              "target": "",
+              "params": [{"name": "stream", "type": "void *", "variadic": false}, {"name": "msg", "type": "const char *", "variadic": false}, {"name": "", "type": "...", "variadic": true}],
+              "members": []
+            }
+          ],
+          "params": [{"name": "msg", "type": "const char *", "description": ""}],
+          "returns": "",
+          "errors": "",
+          "throws": ""
+        },
+        {
+          "id": "sample_point",
+          "name": "sample_point",
+          "kind": "struct",
+          "group": "Types",
+          "loc": {"file": "test\/sample.h", "line": 45},
+          "summary": "A point.",
+          "content": "A point.",
+          "prototype": "typedef struct sample_point {\n    int x;\n    int y;\n    char name[16], *alias;\n} sample_point;",
+          "decls": [
+            {
+              "kind": "struct",
+              "name": "sample_point",
+              "text": "typedef struct sample_point {\n    int x;\n    int y;\n    char name[16], *alias;\n} sample_point;",
+              "return_type": "",
+              "target": "sample_point",
+              "params": [],
+              "members": [{"name": "x", "type": "int", "value": "", "doc": ""}, {"name": "y", "type": "int", "value": "", "doc": ""}, {"name": "name", "type": "char[16]", "value": "", "doc": ""}, {"name": "alias", "type": "char *", "value": "", "doc": ""}]
+            }
+          ],
+          "params": [],
+          "returns": "multi\nline",
+          "errors": "",
+          "throws": ""
+        },
+        {
+          "id": "sample_cb",
+          "name": "sample_cb",
+          "kind": "typedef",
+          "group": "Types",
+          "loc": {"file": "test\/sample.h", "line": 55},
+          "summary": "Callback type.",
+          "content": "Callback type.",
+          "prototype": "typedef int (*sample_cb)(void *user, const char *argv[]);",
+          "decls": [
+            {
+              "kind": "typedef",
+              "name": "sample_cb",
+              "text": "typedef int (*sample_cb)(void *user, const char *argv[]);",
+              "return_type": "int",
+              "target": "int (*sample_cb)(void *user, const char *argv[])",
+              "params": [{"name": "user", "type": "void *", "variadic": false}, {"name": "argv", "type": "const char *[]", "variadic": false}],
+              "members": []
+            }
+          ],
+          "params": [{"name": "user", "type": "void *", "description": ""}, {"name": "argv", "type": "const char *[]", "description": ""}],
+          "returns": "",
+          "errors": "",
+          "throws": ""
+        },
+        {
+          "id": "sample_color",
+          "name": "sample_color",
+          "kind": "enum",
+          "group": "Types",
+          "loc": {"file": "test\/sample.h", "line": 58},
+          "summary": "Color enum",
+          "content": "Color enum",
+          "prototype": "enum sample_color {\n    SAMPLE_RED,\n    SAMPLE_GREEN = 5,\n    SAMPLE_BLUE,\n};",
+          "decls": [
+            {
+              "kind": "enum",
+              "name": "sample_color",
+              "text": "enum sample_color {\n    SAMPLE_RED,\n    SAMPLE_GREEN = 5,\n    SAMPLE_BLUE,\n};",
+              "return_type": "",
+              "target": "sample_color",
+              "params": [],
+              "members": [{"name": "SAMPLE_RED", "type": "", "value": "", "doc": ""}, {"name": "SAMPLE_GREEN", "type": "", "value": "5", "doc": ""}, {"name": "SAMPLE_BLUE", "type": "", "value": "", "doc": ""}]
+            }
+          ],
+          "params": [],
+          "returns": "",
+          "errors": "",
+          "throws": ""
+        },
+        {
+          "id": "sample_max",
+          "name": "SAMPLE_MAX",
+          "kind": "macro",
+          "group": "Types",
+          "loc": {"file": "test\/sample.h", "line": 65},
+          "summary": "Max value.",
+          "content": "Max value.",
+          "prototype": "#define SAMPLE_MAX 100",
+          "decls": [
+            {
+              "kind": "macro",
+              "name": "SAMPLE_MAX",
+              "text": "#define SAMPLE_MAX 100",
+              "return_type": "",
+              "target": "",
+              "params": [],
+              "members": []
+            }
+          ],
+          "params": [],
+          "returns": "",
+          "errors": "",
+          "throws": ""
+        },
+        {
+          "id": "sample_square",
+          "name": "SAMPLE_SQUARE",
+          "kind": "macro-function",
+          "group": "Types",
+          "loc": {"file": "test\/sample.h", "line": 68},
+          "summary": "Square macro.",
+          "content": "Square macro.",
+          "prototype": "#define SAMPLE_SQUARE(x)",
+          "decls": [
+            {
+              "kind": "macro-function",
+              "name": "SAMPLE_SQUARE",
+              "text": "#define SAMPLE_SQUARE(x)",
+              "return_type": "",
+              "target": "x",
+              "params": [{"name": "x", "type": "", "variadic": false}],
+              "members": []
+            }
+          ],
+          "params": [{"name": "x", "type": "", "description": ""}],
+          "returns": "",
+          "errors": "",
+          "throws": ""
+        },
+        {
+          "id": "sample_twice",
+          "name": "sample_twice",
+          "kind": "function",
+          "group": "Types",
+          "loc": {"file": "test\/sample.h", "line": 71},
+          "summary": "Inline helper.",
+          "content": "Inline helper.",
+          "prototype": "static inline int sample_twice(int v);",
+          "decls": [
+            {
+              "kind": "function",
+              "name": "sample_twice",
+              "text": "static inline int sample_twice(int v);",
+              "return_type": "static inline int",
+              "target": "",
+              "params": [{"name": "v", "type": "int", "variadic": false}],
+              "members": []
+            }
+          ],
+          "params": [{"name": "v", "type": "int", "description": ""}],
+          "returns": "",
+          "errors": "",
+          "throws": ""
+        },
+        {
+          "id": "vecnew",
+          "name": "vecnew",
+          "kind": "function",
+          "group": "Generics",
+          "loc": {"file": "test\/sample.h", "line": 83},
+          "summary": "Creates a vector.",
+          "content": "Creates a vector.",
+          "prototype": "vec(T) vecnew(type T, allocator_t *allocator);",
+          "decls": [
+            {
+              "kind": "function",
+              "name": "vecnew",
+              "text": "vec(T) vecnew(type T, allocator_t *allocator);",
+              "return_type": "vec(T)",
+              "target": "",
+              "params": [{"name": "T", "type": "type", "variadic": false}, {"name": "allocator", "type": "allocator_t *", "variadic": false}],
+              "members": []
+            }
+          ],
+          "params": [{"name": "T", "type": "type", "description": "item type"}, {"name": "allocator", "type": "allocator_t *", "description": ""}],
+          "returns": "",
+          "errors": "",
+          "throws": ""
+        },
+        {
+          "id": "sample_counter",
+          "name": "sample_counter",
+          "kind": "variable",
+          "group": "Generics",
+          "loc": {"file": "test\/sample.h", "line": 92},
+          "summary": "Counter.",
+          "content": "Counter.",
+          "prototype": "extern int sample_counter;",
+          "decls": [
+            {
+              "kind": "variable",
+              "name": "sample_counter",
+              "text": "extern int sample_counter;",
+              "return_type": "extern int",
+              "target": "",
+              "params": [],
+              "members": []
+            }
+          ],
+          "params": [],
+          "returns": "",
+          "errors": "",
+          "throws": ""
+        }
+      ]
+    }
+  ]
+}

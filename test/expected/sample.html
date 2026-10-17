@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample library</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--muted:#656d76;--line:#d0d7de;--code:#f6f8fa;--link:#0969da}@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#30363d;--code:#161b22;--link:#58a6ff}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}a{color:var(--link)}.layout{display:flex;gap:2rem;max-width:80rem;margin:0 auto;padding:1rem}nav.toc{flex:0 0 16rem;position:sticky;top:1rem;align-self:flex-start;max-height:calc(100vh - 2rem);overflow:auto;font-size:.9rem}nav.toc ul{list-style:none;margin:0;padding-left:.8rem}nav.toc>ul{padding-left:0}main{flex:1;min-width:0}pre,code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}code{background:var(--code);padding:.1em .3em;border-radius:4px}pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:.8rem 1rem;overflow:auto}pre code{background:none;padding:0}section.entry{border-top:1px solid var(--line);padding-top:.5rem;margin-top:1.5rem}.kind{font-size:.7em;color:var(--muted);font-weight:400;margin-left:.5em}h3 a.anchor,h4 a.anchor{color:inherit;text-decoration:none}dl.params dt{font-weight:600;margin-top:.5rem}dl.params dd{margin:0 0 0 1.5rem}dl.params dd p{margin:.2rem 0}.label{font-weight:600;margin:.8rem 0 .2rem}@media(max-width:50rem){.layout{display:block}nav.toc{position:static;max-height:none}}
+
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc">
+<ul>
+<li><a href="#sample_add"><code>sample_add</code></a></li>
+<li><a href="#sample_print"><code>sample_print</code></a></li>
+<li><a href="#sample_point"><code>sample_point</code></a></li>
+<li><a href="#sample_cb"><code>sample_cb</code></a></li>
+<li><a href="#sample_color"><code>sample_color</code></a></li>
+<li><a href="#sample_max"><code>SAMPLE_MAX</code></a></li>
+<li><a href="#sample_square"><code>SAMPLE_SQUARE</code></a></li>
+<li><a href="#sample_twice"><code>sample_twice</code></a></li>
+<li><a href="#vecnew"><code>vecnew</code></a></li>
+<li><a href="#sample_counter"><code>sample_counter</code></a></li>
+</ul>
+</nav>
+<main>
+<h1>Sample library</h1>
+<p>A tiny library used to test <strong>nanodoc</strong>.</p>
+<ul>
+<li>first</li>
+<li>second</li>
+</ul>
+<pre><code class="language-c">int x = 1;
+</code></pre>
+<h2>Basics</h2>
+<section class="entry" id="sample_add">
+<h3><a class="anchor" href="#sample_add"><code>sample_add</code></a><span class="kind">function</span></h3>
+<pre class="prototype"><code>int sample_add(int a, int b);</code></pre>
+<p>Adds two numbers.</p>
+<p>Longer description with <code>code</code>.</p>
+<div class="label">Parameters</div>
+<dl class="params">
+<dt><code>a</code></dt>
+<dd><p>first operand</p>
+</dd>
+<dt><code>b</code></dt>
+<dd><p>second operand</p>
+</dd>
+</dl>
+<div class="label">Returns</div>
+<p>the sum</p>
+<div class="label">Errors</div>
+<p>none</p>
+</section>
+<section class="entry" id="sample_print">
+<h3><a class="anchor" href="#sample_print"><code>sample_print</code></a><span class="kind">function</span></h3>
+<pre class="prototype"><code>int sample_print(const char *msg);
+int sample_fprint(void *stream, const char *msg, ...);</code></pre>
+<p>Prints a message.</p>
+</section>
+<h2>Types</h2>
+<section class="entry" id="sample_point">
+<h3><a class="anchor" href="#sample_point"><code>sample_point</code></a><span class="kind">struct</span></h3>
+<pre class="prototype"><code>typedef struct sample_point {
+    int x;
+    int y;
+    char name[16], *alias;
+} sample_point;</code></pre>
+<p>A point.</p>
+<div class="label">Returns</div>
+<p>multi
+line</p>
+</section>
+<section class="entry" id="sample_cb">
+<h3><a class="anchor" href="#sample_cb"><code>sample_cb</code></a><span class="kind">typedef</span></h3>
+<pre class="prototype"><code>typedef int (*sample_cb)(void *user, const char *argv[]);</code></pre>
+<p>Callback type.</p>
+</section>
+<section class="entry" id="sample_color">
+<h3><a class="anchor" href="#sample_color"><code>sample_color</code></a><span class="kind">enum</span></h3>
+<pre class="prototype"><code>enum sample_color {
+    SAMPLE_RED,
+    SAMPLE_GREEN = 5,
+    SAMPLE_BLUE,
+};</code></pre>
+<p>Color enum</p>
+</section>
+<section class="entry" id="sample_max">
+<h3><a class="anchor" href="#sample_max"><code>SAMPLE_MAX</code></a><span class="kind">macro</span></h3>
+<pre class="prototype"><code>#define SAMPLE_MAX 100</code></pre>
+<p>Max value.</p>
+</section>
+<section class="entry" id="sample_square">
+<h3><a class="anchor" href="#sample_square"><code>SAMPLE_SQUARE</code></a><span class="kind">macro</span></h3>
+<pre class="prototype"><code>#define SAMPLE_SQUARE(x)</code></pre>
+<p>Square macro.</p>
+</section>
+<section class="entry" id="sample_twice">
+<h3><a class="anchor" href="#sample_twice"><code>sample_twice</code></a><span class="kind">function</span></h3>
+<pre class="prototype"><code>static inline int sample_twice(int v);</code></pre>
+<p>Inline helper.</p>
+</section>
+<h2>Generics</h2>
+<section class="entry" id="vecnew">
+<h3><a class="anchor" href="#vecnew"><code>vecnew</code></a><span class="kind">function</span></h3>
+<pre class="prototype"><code>vec(T) vecnew(type T, allocator_t *allocator);</code></pre>
+<p>Creates a vector.</p>
+<div class="label">Parameters</div>
+<dl class="params">
+<dt><code>T</code></dt>
+<dd><p>item type</p>
+</dd>
+</dl>
+</section>
+<section class="entry" id="sample_counter">
+<h3><a class="anchor" href="#sample_counter"><code>sample_counter</code></a><span class="kind">variable</span></h3>
+<pre class="prototype"><code>extern int sample_counter;</code></pre>
+<p>Counter.</p>
+</section>
+</main>
+</div>
+</body>
+</html>
