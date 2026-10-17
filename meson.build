@@ -1,0 +1,55 @@
+# nanodoc -- minimalistic documentation generator
+#
+# Copyright (C) 2026 Предраг Јовановић
+# SPDX-FileCopyrightText: 2026 Предраг Јовановић
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Look at the COPYING file for more information.
+
+project('nanodoc', 'c', version: '0.1.0')
+
+allocator_t_dep = dependency('allocator_t', required: true)
+cpolyfill_dep = dependency('cpolyfill', required: true)
+libiter_dep = dependency('libiter', required: true, include_type: 'system')
+pstring_dep = dependency('pstring', required: true)
+md4c_dep = dependency('md4c', required: true)
+pcre2_dep = dependency('libpcre2-8', required: true)
+
+sources = files(
+  'src/main.c',
+  'src/common.c',
+  'src/args.c',
+  'src/extract.c',
+  'src/parse.c',
+  'src/transform.c',
+  'src/format/format.c',
+  'src/format/md.c',
+  'src/format/json.c',
+  'src/format/markdown.c',
+  'src/format/html.c',
+  'src/format/roff.c',
+)
+
+exe = executable(
+  'nanodoc',
+  sources: sources,
+  include_directories: include_directories('src'),
+  dependencies: [
+    allocator_t_dep,
+    cpolyfill_dep,
+    libiter_dep,
+    pstring_dep,
+    md4c_dep,
+    pcre2_dep,
+  ],
+  install: true
+)
+
+foreach fmt : [['json', 'json'], ['md', 'md'], ['html', 'html'], ['man', '3']]
+  test(
+    'golden-' + fmt[0],
+    find_program('test/golden.sh'),
+    args: [exe, fmt[0], fmt[1]],
+    workdir: meson.project_source_root(),
+  )
+endforeach
