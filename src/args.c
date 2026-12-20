@@ -10,7 +10,7 @@
 #include "args.h"
 
 #define PF_ARGPARSE_HELP_SHORT 'h'
-#include <pf_argparse.h>
+#include <cpolyfill/argparse.h>
 
 static const pf_option_enum_t format_names[] = {
     { "json", ND_FORMAT_JSON },
@@ -27,7 +27,7 @@ struct args_state {
     nd_options *opts;
 };
 
-static int on_item(struct pf_argparser *p, void *user) {
+static int on_item(pf_argparser_t *p, void *user) {
     struct args_state *st = user;
     nd_options *o = st->opts;
     int format = (int)o->format;
@@ -37,16 +37,16 @@ static int on_item(struct pf_argparser *p, void *user) {
         | PF_COMMON_QUIET | PF_COMMON_COLOR;
 
     if (pf_option_common(p, commonFlags))
-        return PF_ARGPARSE_OK;
+        return 0;
 
-    if (pf_is_param(p, -1))
-        return PF_ARGPARSE_OK; /* collected in p->paramv */
+    if (pf_param_is(p, -1))
+        return 0; /* collected in p->paramv */
 
     if (pf_option_enum(p, "format", 'f', format_names, &format)) {
         o->format = (enum nd_format_id)format;
     } else if (pf_option_string(p, "output", 'o', &str)) {
         o->output = str;
-    } else if (pf_option_bool(p, "split", 's', (pf_bool *)&o->split)) {
+    } else if (pf_option_bool(p, "split", 's', (bool *)&o->split)) {
     } else if (pf_option_string(p, "keywords", 'k', &str)) {
         o->keywords_file = str;
     } else if (pf_option_string(p, "title", 't', &str)) {
@@ -57,9 +57,9 @@ static int on_item(struct pf_argparser *p, void *user) {
         o->footer_file = str;
     } else if (pf_option_string(p, "css", 0, &str)) {
         o->css_file = str;
-    } else if (pf_option_toggle(p, "toc", 0, (pf_bool *)&o->toc)) {
-    } else if (pf_option_bool(p, "synopsis", 0, (pf_bool *)&o->synopsis)) {
-    } else if (pf_option_bool(p, "strict", 0, (pf_bool *)&o->strict)) {
+    } else if (pf_option_toggle(p, "toc", 0, (bool *)&o->toc)) {
+    } else if (pf_option_bool(p, "synopsis", 0, (bool *)&o->synopsis)) {
+    } else if (pf_option_bool(p, "strict", 0, (bool *)&o->strict)) {
     } else if (pf_option_string(p, "man-section", 0, &str)) {
         o->man_section = str;
     } else if (pf_option_string(p, "man-source", 0, &str)) {
@@ -69,10 +69,10 @@ static int on_item(struct pf_argparser *p, void *user) {
     } else if (pf_option_string(p, "man-date", 0, &str)) {
         o->man_date = str;
     }
-    return PF_ARGPARSE_OK;
+    return 0;
 }
 
-static void print_usage(nd_ctx *ctx, struct pf_argparser *p) {
+static void print_usage(nd_ctx *ctx, pf_argparser_t *p) {
     pf_cli_t *c = &ctx->cli;
     pf_cli_printf(c, "Usage: nanodoc [options] header.h...\n\n");
     pf_cli_printf(
@@ -145,11 +145,11 @@ int nd_args_parse(nd_ctx *ctx, int argc, char *argv[], nd_options *out) {
     out->man_section = "3";
     out->inputs = vecnew(const char *, ctx->alloc);
 
-    struct pf_argparser p;
+    pf_argparser_t p;
     if (pf_argparser_init(&p, argc, argv))
         return ND_ENOMEM;
-    pf_argparser_set_cli(&p, &ctx->cli);
-    p.errPrefix = "nanodoc: ";
+
+    p.err_prefix = "nanodoc: ";
 
     struct args_state st = { ctx, out };
     int rc = pf_argparser_run(&p, on_item, &st);

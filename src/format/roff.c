@@ -11,7 +11,7 @@
 #include "md.h"
 #include "transform.h"
 
-#include <pf_ctype.h>
+#include <cpolyfill/ctype.h>
 
 /* man(7) output. Markdown goes through nd_md_walk with a ROFF nd_md_vt.
 

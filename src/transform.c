@@ -13,7 +13,7 @@
 #include "extract.h"
 #include "parse.h"
 
-#include <pf_ctype.h>
+#include <cpolyfill/ctype.h>
 
 /* ------------------------------------------------------------------------ */
 /* Helpers                                                                   */
@@ -61,17 +61,22 @@ struct idkey {
     pstring_t id;
 };
 
-static map_hash_t hash_id(const void *a, const void *b) {
+static set_hash_t hash_id(const void *a, void *user) {
     const struct idkey *x = a;
-    if (!b)
-        return (map_hash_t)maphash(pstrbuf(&x->id), pstrlen(&x->id));
+    (void)user;
+    return (set_hash_t)iter_hash_bytes(pstrbuf(&x->id), pstrlen(&x->id));
+}
+
+static int equal_id(const void *a, const void *b, void *user) {
+    const struct idkey *x = a;
+    (void)user;
     return pstrequal(&x->id, &((const struct idkey *)b)->id) ? 0 : 1;
 }
 
 /* Makes `id` unique within `ids` by appending -2, -3, ... */
-static int unique_id(nd_ctx *ctx, map(struct idkey) ids, pstring_t *id) {
+static int unique_id(nd_ctx *ctx, set(struct idkey) ids, pstring_t *id) {
     struct idkey key = { *id };
-    for (int n = 2; mapptr(ids, &key); n++) {
+    for (int n = 2; setptr(ids, &key); n++) {
         pstring_t next;
         if (nd_buf(ctx, &next))
             return ND_ENOMEM;
@@ -79,7 +84,7 @@ static int unique_id(nd_ctx *ctx, map(struct idkey) ids, pstring_t *id) {
         key.id = next;
     }
     *id = key.id;
-    mapset(ids, &key);
+    setadd(ids, &key);
     return ND_OK;
 }
 
@@ -212,7 +217,7 @@ static int build_params(
 static int build_entry(
     nd_ctx *ctx,
     nd_module *mod,
-    map(struct idkey) ids,
+    set(struct idkey) ids,
     const nd_comment *c,
     long group
 ) {
@@ -315,7 +320,7 @@ int nd_transform_comments(
     if (nd_slugify(ctx, &stem, &out->id))
         return ND_ENOMEM;
 
-    map(struct idkey) ids = mapnew(struct idkey, hash_id, ctx->alloc);
+    set(struct idkey) ids = setnew(struct idkey, hash_id, equal_id, ctx->alloc);
     long group = -1;
     bool have_module = false;
 

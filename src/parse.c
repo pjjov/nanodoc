@@ -9,7 +9,7 @@
 
 #include "parse.h"
 
-#include <pf_ctype.h>
+#include <cpolyfill/ctype.h>
 
 /* ------------------------------------------------------------------------ */
 /* Small text helpers                                                        */

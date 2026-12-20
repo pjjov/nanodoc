@@ -9,8 +9,8 @@
 
 #include "extract.h"
 
-#include <pf_ctype.h>
-#include <pf_string.h>
+#include <cpolyfill/ctype.h>
+#include <cpolyfill/string.h>
 
 #define KEYWORD_PATTERN "pcre#^([a-zA-Z0-9_/-]+):[ \t]*(.*)$#"
 

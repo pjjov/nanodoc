@@ -12,8 +12,8 @@
 #include <errno.h>
 #include <stdio.h>
 
-#include <pf_ctype.h>
-#include <pf_filesystem.h>
+#include <cpolyfill/ctype.h>
+#include <cpolyfill/fs.h>
 
 static const nd_format formats[] = {
     [ND_FORMAT_JSON] = { "json", "json", nd_format_json },
@@ -45,11 +45,11 @@ static int make_dirs(nd_ctx *ctx, const char *dir) {
         if (*p != '/')
             continue;
         *p = '\0';
-        if (mkdir(copy, 0777) && errno != EEXIST)
+        if (pf_mkdir(copy, 0777) && errno != EEXIST)
             return ND_EIO;
         *p = '/';
     }
-    if (mkdir(copy, 0777) && errno != EEXIST)
+    if (pf_mkdir(copy, 0777) && errno != EEXIST)
         return ND_EIO;
     return ND_OK;
 }
