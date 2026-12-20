@@ -8,10 +8,10 @@
 
 project('nanodoc', 'c', version: '1.0')
 
-allocator_t_dep = dependency('allocator_t', required: true)
-cpolyfill_dep = dependency('cpolyfill', required: true)
-libiter_dep = dependency('libiter', required: true, include_type: 'system')
-pstring_dep = dependency('pstring', required: true)
+allocator_t_dep = dependency('allocator_t', version: '>=1.3.0', required: true)
+cpolyfill_dep = dependency('cpolyfill', version: '>=2.2.0', required: true)
+libiter_dep = dependency('libiter', version: '>=3.1.0', required: true, include_type: 'system')
+pstring_dep = dependency('pstring', version: '>=2.0.1', required: true)
 md4c_dep = dependency('md4c', required: true)
 pcre2_dep = dependency('libpcre2-8', required: true)
 
