@@ -9,7 +9,6 @@
 
 #include "args.h"
 
-#define PF_ARGPARSE_HELP_SHORT 'h'
 #include <cpolyfill/argparse.h>
 
 static const pf_option_enum_t format_names[] = {
@@ -150,6 +149,7 @@ int nd_args_parse(nd_ctx *ctx, int argc, char *argv[], nd_options *out) {
         return ND_ENOMEM;
 
     p.err_prefix = "nanodoc: ";
+    pf_argparser_set_short(&p, PF_COMMON_HELP, 'h');
 
     struct args_state st = { ctx, out };
     int rc = pf_argparser_run(&p, on_item, &st);
