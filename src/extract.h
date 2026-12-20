@@ -24,7 +24,7 @@
     4. Update the sticky `nd_settings` from Enable-*, Custom-prototype and
        Strip-declaration keywords.
     5. From the end of the comment, scan forward to the first blank line
-       (`\n\n` or `\r\n\r\n`) that is at brace/paren depth 0. That slice is
+       that is at brace/paren depth 0. That slice is
        `decl_block`. Strings, char literals and comments inside the block
        are skipped while counting.
     6. If Custom-prototype applies, split the prototype off the top of the
@@ -38,7 +38,7 @@
 
 #include "common.h"
 
-/** Reads `path` into the arena. Errors: ND_EIO, ND_ENOMEM. */
+/** Reads `path` into the arena and converts CRLF line endings. Errors: ND_EIO, ND_ENOMEM. */
 int nd_extract_read(nd_ctx *ctx, const char *path, pstring_t *out);
 
 /** Reads keyword lines from `path` (the `--keywords` file) and applies them
@@ -52,13 +52,15 @@ int nd_extract_load_keywords(
     `settings` is the initial sticky state (copy it per file) and is updated
     as keywords are met. Comments are appended to `out`.
     Malformed comments produce warnings and are skipped.
+    `gaps` receives the slices of `source` that no comment documents.
 */
 int nd_extract_comments(
     nd_ctx *ctx,
     const char *path,
     const pstring_t *source,
     nd_settings *settings,
-    vec(nd_comment) out
+    vec(nd_comment) out,
+    vec(pstring_t) gaps
 );
 
 /* Lower level pieces, exposed for testing. */
@@ -74,7 +76,7 @@ int nd_extract_keyword_line(
 );
 
 /** Cuts the declaration block off the start of `text`: everything up to the
-    first blank line (`\n\n`, `\r\n\r\n`, or whitespace-only line) that is
+    first blank (or whitespace-only) line that is
     outside braces/parens/brackets. Strings, char literals and comments are
     skipped while counting, backslash-newline continues a line, and a line
     starting a new doc comment ends the block early (so undocumented-neighbour

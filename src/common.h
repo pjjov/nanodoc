@@ -15,6 +15,7 @@
         extract.c   source text           -> vec(nd_comment)   (comments + keywords + raw declaration blocks)
         parse.c     nd_comment.decl_block -> vec(nd_decl)      (light-weight C declaration parsing)
         transform.c comments + decls      -> nd_document       (what formats consume)
+        check.c     text between comments -> warnings          (--undocumented)
         format/NAME.c nd_document           -> files             (json, markdown, html, roff)
 
     There are no globals: everything is reachable from `nd_ctx`. All objects
@@ -29,6 +30,7 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 /* pstring asks for SIMD-aligned buffers, which the default arena refuses. */
@@ -39,7 +41,10 @@
 #include <iter/vec.h>
 #include <pstring/pstring.h>
 
-#define ND_VERSION "0.1.0"
+/* Set by meson.build to the project version. */
+#ifndef ND_VERSION
+    #define ND_VERSION "unknown"
+#endif
 
 /* ------------------------------------------------------------------------ */
 /* Status codes, locations and diagnostics                                   */
@@ -53,7 +58,6 @@ enum nd_status {
     ND_EIO = -5,
     ND_ENOMEM = -12,
     ND_EINVAL = -22,
-    ND_ENOSYS = -38,
     /** Input could not be understood. A warning has been emitted. */
     ND_EPARSE = -100,
 };
@@ -68,14 +72,27 @@ typedef struct nd_loc {
 
 struct nd_options;
 
+/** Allocator in front of the arena that remembers if anything failed. Appending
+    to a string or a vector can be left unchecked: `nd_ctx.memory.failed` is
+    tested before any output is written.
+*/
+typedef struct nd_memory {
+    allocator_t alloc; /* has to be the first member */
+    allocator_t *inner;
+    bool failed;
+} nd_memory;
+
 /** Per-run state shared by every stage. */
 typedef struct nd_ctx {
     /** Arena for everything that lives until the end of the run. */
     arena_allocator_t arena;
+    nd_memory memory;
     allocator_t *alloc;
     pf_cli_t cli;
     const struct nd_options *opts;
     size_t warnings;
+    /** Drops warnings, for declarations that are only being looked at. */
+    bool muted;
 } nd_ctx;
 
 /** Initializes `ctx` (arena, CLI) and registers the PCRE2 pattern engine used
@@ -120,6 +137,10 @@ int nd_buf(nd_ctx *ctx, pstring_t *out);
 /** NUL-terminated copy of `s` in the arena. */
 const char *nd_cstr(nd_ctx *ctx, const pstring_t *s);
 
+/** Hash and equality callbacks for a `set(pstring_t)`. */
+iter_hash_t nd_hash(const void *item, void *user);
+int nd_equal(const void *a, const void *b, void *user);
+
 /** Slice of `s` without leading/trailing ASCII whitespace. */
 pstring_t nd_trim(const pstring_t *s);
 
@@ -155,6 +176,9 @@ int nd_printf(pstring_t *dst, const char *fmt, ...);
     X(RETURNS, "Returns")                                  \
     X(ERRORS, "Errors")                                    \
     X(THROWS, "Throws")                                    \
+    X(DEPRECATED, "Deprecated")                            \
+    X(SINCE, "Since")                                      \
+    X(SEE_ALSO, "See-also")                                \
     X(ENABLE_MACRO_GENERICS, "Enable-macro-generics")      \
     X(ENABLE_DECL_VARIANTS, "Enable-declaration-variants") \
     X(CUSTOM_PROTOTYPE, "Custom-prototype")                \
@@ -248,8 +272,9 @@ typedef struct nd_member {
     pstring_t decl; /* `int x;` or `FOO = 3` */
     pstring_t type; /* empty for enumerators */
     pstring_t name;
-    pstring_t value; /* enumerator value */
-    pstring_t doc;   /* trailing doc comment, see ARCHITECTURE.md */
+    pstring_t value;  /* enumerator value */
+    pstring_t doc;    /* text of its doc comments, before or after it */
+    size_t statement; /* members of `int a, b;` share one */
 } nd_member;
 
 typedef struct nd_decl {
@@ -298,9 +323,16 @@ typedef struct nd_entry {
     /** Declarations; item 0 is the main one, the rest are variants. */
     vec(nd_decl) decls;
     vec(nd_param_doc) params;
+    /** Members of the main declaration, described by their doc comments. */
+    vec(nd_param_doc) members;
     pstring_t returns;
     pstring_t errors;
     pstring_t throws;
+    /** Empty if not deprecated; never empty otherwise. */
+    pstring_t deprecated;
+    pstring_t since;
+    /** Markdown; names are code spans, so that formats can link them. */
+    pstring_t see_also;
 } nd_entry;
 
 typedef struct nd_group {
@@ -320,8 +352,20 @@ typedef struct nd_module {
     vec(nd_group) groups;
 } nd_module;
 
+/** Name that a code span can refer to. Every name is listed under its module
+    and once, for its first definition, under no module (`NULL`).
+*/
+typedef struct nd_symbol {
+    const nd_module *scope;
+    pstring_t name;
+    nd_module *module;
+    nd_entry *entry;
+} nd_symbol;
+
 typedef struct nd_document {
     vec(nd_module) modules;
+    set(pstring_t) ids; /* of the modules */
+    set(nd_symbol) symbols;
 } nd_document;
 
 #endif /* NANODOC_COMMON_H */

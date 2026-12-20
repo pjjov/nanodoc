@@ -50,7 +50,7 @@ typedef struct nd_options {
     const char *header_file; /* --header: verbatim text before the content */
     const char *footer_file; /* --footer: verbatim text after the content */
     bool strict;       /* --strict: warnings make the exit code non-zero */
-    bool undocumented; /* --undocumented: also list items w/o comment */
+    bool undocumented; /* --undocumented: warn about items w/o comment */
 
     /* HTML */
     const char *css_file; /* --css: embedded in a <style> block */
@@ -61,7 +61,7 @@ typedef struct nd_options {
     const char *man_section; /* --man-section, default "3" */
     const char *man_source;  /* --man-source, e.g. "libfoo 1.2" */
     const char *man_manual;  /* --man-manual, e.g. "libfoo manual" */
-    const char *man_date;    /* --man-date, default: build date */
+    const char *man_date;    /* --man-date, omitted by default */
 } nd_options;
 
 /** Parses `argv` into `out` (strings point into `argv`, vectors are

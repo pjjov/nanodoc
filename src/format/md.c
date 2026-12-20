@@ -14,162 +14,11 @@
 #include <stdlib.h>
 
 struct walk {
+    nd_ctx *ctx;
     const nd_md_vt *vt;
     void *user;
     int offset;
 };
-
-static int enter_block(MD_BLOCKTYPE type, void *detail, void *userdata) {
-    struct walk *w = userdata;
-    const nd_md_vt *vt = w->vt;
-    pstring_t text = { 0 };
-
-    if (!vt->enter_block)
-        return 0;
-    switch (type) {
-    case MD_BLOCK_P:
-        vt->enter_block(w->user, ND_MD_PARAGRAPH, 0, NULL);
-        break;
-    case MD_BLOCK_H: {
-        int level = (int)((MD_BLOCK_H_DETAIL *)detail)->level + w->offset;
-        vt->enter_block(w->user, ND_MD_HEADING, level > 6 ? 6 : level, NULL);
-        break;
-    }
-    case MD_BLOCK_CODE: {
-        MD_BLOCK_CODE_DETAIL *d = detail;
-        text = nd_slice(d->lang.text, d->lang.size);
-        vt->enter_block(w->user, ND_MD_CODE, 0, &text);
-        break;
-    }
-    case MD_BLOCK_UL:
-        vt->enter_block(w->user, ND_MD_LIST, 0, NULL);
-        break;
-    case MD_BLOCK_OL:
-        vt->enter_block(
-            w->user,
-            ND_MD_LIST,
-            (int)((MD_BLOCK_OL_DETAIL *)detail)->start,
-            NULL
-        );
-        break;
-    case MD_BLOCK_LI:
-        vt->enter_block(w->user, ND_MD_ITEM, 0, NULL);
-        break;
-    case MD_BLOCK_QUOTE:
-        vt->enter_block(w->user, ND_MD_QUOTE, 0, NULL);
-        break;
-    case MD_BLOCK_HR:
-        vt->enter_block(w->user, ND_MD_RULE, 0, NULL);
-        break;
-    default:
-        break; /* DOC, HTML (raw text arrives as MD_TEXT_HTML), tables */
-    }
-    return 0;
-}
-
-static int leave_block(MD_BLOCKTYPE type, void *detail, void *userdata) {
-    struct walk *w = userdata;
-    const nd_md_vt *vt = w->vt;
-    (void)detail;
-
-    if (!vt->leave_block)
-        return 0;
-    switch (type) {
-    case MD_BLOCK_P:
-        vt->leave_block(w->user, ND_MD_PARAGRAPH);
-        break;
-    case MD_BLOCK_H:
-        vt->leave_block(w->user, ND_MD_HEADING);
-        break;
-    case MD_BLOCK_CODE:
-        vt->leave_block(w->user, ND_MD_CODE);
-        break;
-    case MD_BLOCK_UL:
-    case MD_BLOCK_OL:
-        vt->leave_block(w->user, ND_MD_LIST);
-        break;
-    case MD_BLOCK_LI:
-        vt->leave_block(w->user, ND_MD_ITEM);
-        break;
-    case MD_BLOCK_QUOTE:
-        vt->leave_block(w->user, ND_MD_QUOTE);
-        break;
-    case MD_BLOCK_HR:
-        vt->leave_block(w->user, ND_MD_RULE);
-        break;
-    default:
-        break;
-    }
-    return 0;
-}
-
-static int enter_span(MD_SPANTYPE type, void *detail, void *userdata) {
-    struct walk *w = userdata;
-    const nd_md_vt *vt = w->vt;
-    pstring_t text = { 0 };
-
-    if (!vt->enter_span)
-        return 0;
-    switch (type) {
-    case MD_SPAN_CODE:
-        vt->enter_span(w->user, ND_MD_CODESPAN, NULL);
-        break;
-    case MD_SPAN_EM:
-        vt->enter_span(w->user, ND_MD_EM, NULL);
-        break;
-    case MD_SPAN_STRONG:
-        vt->enter_span(w->user, ND_MD_STRONG, NULL);
-        break;
-    case MD_SPAN_A: {
-        MD_SPAN_A_DETAIL *d = detail;
-        text = nd_slice(d->href.text, d->href.size);
-        vt->enter_span(w->user, ND_MD_LINK, &text);
-        break;
-    }
-    case MD_SPAN_IMG: {
-        MD_SPAN_IMG_DETAIL *d = detail;
-        text = nd_slice(d->src.text, d->src.size);
-        vt->enter_span(w->user, ND_MD_IMAGE, &text);
-        break;
-    }
-    default:
-        break;
-    }
-    return 0;
-}
-
-static int leave_span(MD_SPANTYPE type, void *detail, void *userdata) {
-    struct walk *w = userdata;
-    const nd_md_vt *vt = w->vt;
-    pstring_t text = { 0 };
-
-    if (!vt->leave_span)
-        return 0;
-    switch (type) {
-    case MD_SPAN_CODE:
-        vt->leave_span(w->user, ND_MD_CODESPAN);
-        break;
-    case MD_SPAN_EM:
-        vt->leave_span(w->user, ND_MD_EM);
-        break;
-    case MD_SPAN_STRONG:
-        vt->leave_span(w->user, ND_MD_STRONG);
-        break;
-    case MD_SPAN_A: {
-        MD_SPAN_A_DETAIL *d = detail;
-        text = nd_slice(d->href.text, d->href.size);
-        (void)text;
-        vt->leave_span(w->user, ND_MD_LINK);
-        break;
-    }
-    case MD_SPAN_IMG:
-        vt->leave_span(w->user, ND_MD_IMAGE);
-        break;
-    default:
-        break;
-    }
-    return 0;
-}
 
 /* Decodes `&name;` / `&#N;` / `&#xN;` into UTF-8, or returns 0. */
 static size_t decode_entity(const char *s, size_t n, char out[8]) {
@@ -212,6 +61,141 @@ static size_t decode_entity(const char *s, size_t n, char out[8]) {
     return 0;
 }
 
+/* Copies an attribute, such as an URL, with its entities decoded. md4c may
+   release the original before the block or span ends. */
+static pstring_t attribute(struct walk *w, const MD_ATTRIBUTE *attr) {
+    pstring_t out;
+    if (attr->size == 0 || nd_buf(w->ctx, &out))
+        return (pstring_t) { 0 };
+    for (int i = 0; attr->substr_offsets[i] < attr->size; i++) {
+        const char *s = attr->text + attr->substr_offsets[i];
+        size_t n = attr->substr_offsets[i + 1] - attr->substr_offsets[i];
+        char buf[8];
+        size_t decoded = attr->substr_types[i] == MD_TEXT_ENTITY
+            ? decode_entity(s, n, buf)
+            : 0;
+        nd_cat(&out, decoded ? buf : s, decoded ? decoded : n);
+    }
+    return out;
+}
+
+/* The event for a md4c block, or -1 for the ones without (the document itself,
+   raw HTML, whose text arrives as MD_TEXT_HTML, and table sections). */
+static int block_event(MD_BLOCKTYPE type) {
+    switch (type) {
+    case MD_BLOCK_P:
+        return ND_MD_PARAGRAPH;
+    case MD_BLOCK_H:
+        return ND_MD_HEADING;
+    case MD_BLOCK_CODE:
+        return ND_MD_CODE;
+    case MD_BLOCK_UL:
+    case MD_BLOCK_OL:
+        return ND_MD_LIST;
+    case MD_BLOCK_LI:
+        return ND_MD_ITEM;
+    case MD_BLOCK_QUOTE:
+        return ND_MD_QUOTE;
+    case MD_BLOCK_HR:
+        return ND_MD_RULE;
+    case MD_BLOCK_TABLE:
+        return ND_MD_TABLE;
+    case MD_BLOCK_TR:
+        return ND_MD_ROW;
+    case MD_BLOCK_TH:
+    case MD_BLOCK_TD:
+        return ND_MD_CELL;
+    default:
+        return -1;
+    }
+}
+
+static int enter_block(MD_BLOCKTYPE type, void *detail, void *userdata) {
+    struct walk *w = userdata;
+    int event = block_event(type);
+    int arg = 0;
+    pstring_t text = { 0 };
+
+    if (event < 0)
+        return 0;
+    switch (type) {
+    case MD_BLOCK_H:
+        arg = (int)((MD_BLOCK_H_DETAIL *)detail)->level + w->offset;
+        arg = arg > 6 ? 6 : arg;
+        break;
+    case MD_BLOCK_CODE: {
+        text = attribute(w, &((MD_BLOCK_CODE_DETAIL *)detail)->lang);
+        break;
+    }
+    case MD_BLOCK_UL:
+        arg = ND_MD_BULLET;
+        break;
+    case MD_BLOCK_OL:
+        arg = (int)((MD_BLOCK_OL_DETAIL *)detail)->start;
+        break;
+    case MD_BLOCK_TH:
+    case MD_BLOCK_TD:
+        arg = (int)((MD_BLOCK_TD_DETAIL *)detail)->align;
+        arg |= type == MD_BLOCK_TH ? ND_MD_HEADER : 0;
+        break;
+    default:
+        break;
+    }
+    w->vt->enter_block(w->user, (enum nd_md_block)event, arg, &text);
+    return 0;
+}
+
+static int leave_block(MD_BLOCKTYPE type, void *detail, void *userdata) {
+    struct walk *w = userdata;
+    int event = block_event(type);
+    (void)detail;
+    if (event >= 0)
+        w->vt->leave_block(w->user, (enum nd_md_block)event);
+    return 0;
+}
+
+static int span_event(MD_SPANTYPE type) {
+    switch (type) {
+    case MD_SPAN_CODE:
+        return ND_MD_CODESPAN;
+    case MD_SPAN_EM:
+        return ND_MD_EM;
+    case MD_SPAN_STRONG:
+        return ND_MD_STRONG;
+    case MD_SPAN_A:
+        return ND_MD_LINK;
+    case MD_SPAN_IMG:
+        return ND_MD_IMAGE;
+    default:
+        return -1;
+    }
+}
+
+static int enter_span(MD_SPANTYPE type, void *detail, void *userdata) {
+    struct walk *w = userdata;
+    int event = span_event(type);
+    pstring_t text = { 0 };
+
+    if (event < 0)
+        return 0;
+    if (type == MD_SPAN_A) {
+        text = attribute(w, &((MD_SPAN_A_DETAIL *)detail)->href);
+    } else if (type == MD_SPAN_IMG) {
+        text = attribute(w, &((MD_SPAN_IMG_DETAIL *)detail)->src);
+    }
+    w->vt->enter_span(w->user, (enum nd_md_span)event, &text);
+    return 0;
+}
+
+static int leave_span(MD_SPANTYPE type, void *detail, void *userdata) {
+    struct walk *w = userdata;
+    int event = span_event(type);
+    (void)detail;
+    if (event >= 0)
+        w->vt->leave_span(w->user, (enum nd_md_span)event);
+    return 0;
+}
+
 static int on_text(
     MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *userdata
 ) {
@@ -221,33 +205,27 @@ static int on_text(
 
     switch (type) {
     case MD_TEXT_BR:
-        if (vt->linebreak)
-            vt->linebreak(w->user);
+        vt->linebreak(w->user);
         break;
     case MD_TEXT_SOFTBR:
-        if (vt->softbreak)
-            vt->softbreak(w->user);
+        vt->softbreak(w->user);
         break;
     case MD_TEXT_HTML:
-        if (vt->raw_html)
-            vt->raw_html(w->user, &s);
+        vt->raw_html(w->user, &s);
         break;
     case MD_TEXT_ENTITY: {
         char buf[8];
         size_t n = decode_entity(text, size, buf);
-        if (n) {
+        if (n)
             s = nd_slice(buf, n);
-        }
-        if (vt->text)
-            vt->text(w->user, &s);
+        vt->text(w->user, &s);
         break;
     }
     case MD_TEXT_NULLCHAR:
         s = nd_slice("\xEF\xBF\xBD", 3);
         /* fallthrough */
     default:
-        if (vt->text)
-            vt->text(w->user, &s);
+        vt->text(w->user, &s);
         break;
     }
     return 0;
@@ -260,15 +238,14 @@ int nd_md_walk(
     const nd_md_vt *vt,
     void *user
 ) {
-    struct walk w = { vt, user, heading_offset };
+    struct walk w = { ctx, vt, user, heading_offset };
     MD_PARSER parser = {
-        0,           MD_FLAG_PERMISSIVEAUTOLINKS,
+        0,           MD_FLAG_PERMISSIVEAUTOLINKS | MD_FLAG_TABLES,
         enter_block, leave_block,
         enter_span,  leave_span,
         on_text,     NULL,
         NULL,
     };
-    (void)ctx;
     if (md_parse(pstrbuf(markdown), (MD_SIZE)pstrlen(markdown), &parser, &w))
         return ND_EPARSE;
     return ND_OK;

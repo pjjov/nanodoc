@@ -47,7 +47,10 @@ int nd_parse_block(
     vec(nd_decl) out
 );
 
-/** Parses one declaration (no trailing `;`). */
+/** Parses one declaration (no trailing `;`). Comments are removed; the doc
+    comments of struct, union and enum members are kept in `nd_member.doc`.
+    Attributes are displayed, but otherwise ignored.
+*/
 int nd_parse_decl(
     nd_ctx *ctx,
     nd_loc loc,
@@ -59,18 +62,23 @@ int nd_parse_decl(
 /** Parses a comma separated parameter list (outer parens removed), handling
     `void`, `...` and `char *argv[]`.
 */
-int nd_parse_params(
-    nd_ctx *ctx, nd_loc loc, const pstring_t *list, vec(nd_param) out
-);
+int nd_parse_params(nd_ctx *ctx, const pstring_t *list, vec(nd_param) out);
 
 /** Splits `{ a; b; }` / `{ A = 1, B }` members. */
 int nd_parse_members(
-    nd_ctx *ctx,
-    nd_loc loc,
-    const pstring_t *body,
-    bool is_enum,
-    vec(nd_member) out
+    nd_ctx *ctx, const pstring_t *body, bool is_enum, vec(nd_member) out
 );
+
+/** Cuts the next declaration or preprocessor directive off `*cursor`, leaving
+    the cursor after it. Returns false at the end of the text.
+*/
+bool nd_parse_next(const char **cursor, const char *end, pstring_t *out);
+
+/** Skips whitespace, comments and stray semicolons. */
+const char *nd_parse_skip_blank(const char *p, const char *end);
+
+/** Whether a statement from `nd_parse_next` is a `#define`. */
+bool nd_parse_is_define(const pstring_t *statement);
 
 /** Removes every identifier in `settings->strip` from `text` (whole words
     only), optionally with a following `(...)` argument list, e.g.

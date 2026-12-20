@@ -30,7 +30,10 @@
           "params": [{"name": "a", "type": "int", "description": "first operand"}, {"name": "b", "type": "int", "description": "second operand"}],
           "returns": "the sum",
           "errors": "none",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "sample_print",
@@ -64,7 +67,10 @@
           "params": [{"name": "msg", "type": "const char *", "description": ""}],
           "returns": "",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "sample_point",
@@ -89,7 +95,10 @@
           "params": [],
           "returns": "multi\nline",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "sample_cb",
@@ -114,7 +123,10 @@
           "params": [{"name": "user", "type": "void *", "description": ""}, {"name": "argv", "type": "const char *[]", "description": ""}],
           "returns": "",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "sample_color",
@@ -139,7 +151,10 @@
           "params": [],
           "returns": "",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "sample_max",
@@ -164,7 +179,10 @@
           "params": [],
           "returns": "",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "sample_square",
@@ -189,7 +207,10 @@
           "params": [{"name": "x", "type": "", "description": ""}],
           "returns": "",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "sample_twice",
@@ -214,7 +235,10 @@
           "params": [{"name": "v", "type": "int", "description": ""}],
           "returns": "",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "vecnew",
@@ -239,7 +263,10 @@
           "params": [{"name": "T", "type": "type", "description": "item type"}, {"name": "allocator", "type": "allocator_t *", "description": ""}],
           "returns": "",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         },
         {
           "id": "sample_counter",
@@ -264,7 +291,10 @@
           "params": [],
           "returns": "",
           "errors": "",
-          "throws": ""
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
         }
       ]
     }

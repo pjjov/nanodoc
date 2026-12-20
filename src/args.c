@@ -21,21 +21,16 @@ static const pf_option_enum_t format_names[] = {
     { NULL, 0 },
 };
 
-struct args_state {
-    nd_ctx *ctx;
-    nd_options *opts;
-};
+#define COMMON_OPTIONS                                                        \
+    (PF_COMMON_HELP | PF_COMMON_VERSION | PF_COMMON_VERBOSE | PF_COMMON_QUIET \
+     | PF_COMMON_COLOR)
 
 static int on_item(pf_argparser_t *p, void *user) {
-    struct args_state *st = user;
-    nd_options *o = st->opts;
+    nd_options *o = user;
     int format = (int)o->format;
     char *str = NULL;
 
-    int commonFlags = PF_COMMON_HELP | PF_COMMON_VERSION | PF_COMMON_VERBOSE
-        | PF_COMMON_QUIET | PF_COMMON_COLOR;
-
-    if (pf_option_common(p, commonFlags))
+    if (pf_option_common(p, COMMON_OPTIONS))
         return 0;
 
     if (pf_param_is(p, -1))
@@ -45,7 +40,7 @@ static int on_item(pf_argparser_t *p, void *user) {
         o->format = (enum nd_format_id)format;
     } else if (pf_option_string(p, "output", 'o', &str)) {
         o->output = str;
-    } else if (pf_option_bool(p, "split", 's', (bool *)&o->split)) {
+    } else if (pf_option_bool(p, "split", 's', &o->split)) {
     } else if (pf_option_string(p, "keywords", 'k', &str)) {
         o->keywords_file = str;
     } else if (pf_option_string(p, "title", 't', &str)) {
@@ -56,9 +51,10 @@ static int on_item(pf_argparser_t *p, void *user) {
         o->footer_file = str;
     } else if (pf_option_string(p, "css", 0, &str)) {
         o->css_file = str;
-    } else if (pf_option_toggle(p, "toc", 0, (bool *)&o->toc)) {
-    } else if (pf_option_bool(p, "synopsis", 0, (bool *)&o->synopsis)) {
-    } else if (pf_option_bool(p, "strict", 0, (bool *)&o->strict)) {
+    } else if (pf_option_toggle(p, "toc", 0, &o->toc)) {
+    } else if (pf_option_bool(p, "synopsis", 0, &o->synopsis)) {
+    } else if (pf_option_bool(p, "strict", 0, &o->strict)) {
+    } else if (pf_option_bool(p, "undocumented", 0, &o->undocumented)) {
     } else if (pf_option_string(p, "man-section", 0, &str)) {
         o->man_section = str;
     } else if (pf_option_string(p, "man-source", 0, &str)) {
@@ -105,6 +101,11 @@ static void print_usage(nd_ctx *ctx, pf_argparser_t *p) {
     pf_cli_help_definition(
         c, "    --strict", "Exit with an error if any warning was emitted."
     );
+    pf_cli_help_definition(
+        c,
+        "    --undocumented",
+        "Warn about public declarations without documentation."
+    );
 
     pf_cli_help_section(c, "HTML");
     pf_cli_help_definition(
@@ -130,11 +131,7 @@ static void print_usage(nd_ctx *ctx, pf_argparser_t *p) {
     );
 
     pf_cli_help_section(c, "General");
-    pf_argparser_help_options(
-        p,
-        PF_COMMON_HELP | PF_COMMON_VERSION | PF_COMMON_VERBOSE | PF_COMMON_QUIET
-            | PF_COMMON_COLOR
-    );
+    pf_cli_help_options(c, p, COMMON_OPTIONS);
 }
 
 int nd_args_parse(nd_ctx *ctx, int argc, char *argv[], nd_options *out) {
@@ -151,8 +148,9 @@ int nd_args_parse(nd_ctx *ctx, int argc, char *argv[], nd_options *out) {
     p.err_prefix = "nanodoc: ";
     pf_argparser_set_short(&p, PF_COMMON_HELP, 'h');
 
-    struct args_state st = { ctx, out };
-    int rc = pf_argparser_run(&p, on_item, &st);
+    pf_cli_bind_args(&ctx->cli, &p);
+    int rc = pf_argparser_run(&p, on_item, out);
+    pf_cli_apply_args(&ctx->cli, &p);
 
     for (int i = 0; i < p.paramc; i++) {
         const char *path = p.paramv[i];
@@ -168,6 +166,9 @@ int nd_args_parse(nd_ctx *ctx, int argc, char *argv[], nd_options *out) {
         result = 1;
     } else if (rc) {
         result = ND_EINVAL;
+    } else if (ctx->memory.failed) {
+        pf_argparser_error(&p, "out of memory");
+        result = ND_ENOMEM;
     } else if (veclen(out->inputs) == 0) {
         pf_argparser_error(&p, "no input files (see --help)");
         result = ND_EINVAL;

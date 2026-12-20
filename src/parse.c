@@ -9,6 +9,8 @@
 
 #include "parse.h"
 
+#include "scan.h"
+
 #include <cpolyfill/ctype.h>
 
 /* ------------------------------------------------------------------------ */
@@ -32,19 +34,17 @@ static bool starts_word(const pstring_t *s, const char *word) {
         && (pstrlen(s) == n || !ident_char(pstrbuf(s)[n]));
 }
 
-/* Returns the pointer after the literal starting at `p`. */
-static const char *skip_literal(const char *p, const char *end) {
-    char quote = *p++;
-    while (p < end && *p != quote) {
-        if (*p == '\\' && p + 1 < end)
-            p++;
-        p++;
-    }
-    return p < end ? p + 1 : end;
+/* If only blanks follow the last newline of `out`, returns where they start,
+   otherwise (size_t)-1. */
+static size_t blank_line_start(const pstring_t *out) {
+    size_t i = pstrlen(out);
+    while (i && (pstrbuf(out)[i - 1] == ' ' || pstrbuf(out)[i - 1] == '\t'))
+        i--;
+    return i == 0 || pstrbuf(out)[i - 1] == '\n' ? i : (size_t)-1;
 }
 
-/* Removes comments from `src`; each becomes a single space (line comments
-   keep their newline). */
+/* Removes comments from `src`. Lines that hold nothing else are dropped, other
+   block comments become a single space. */
 static int remove_comments(nd_ctx *ctx, const pstring_t *src, pstring_t *out) {
     const char *p = pstrbuf(src);
     const char *end = p + pstrlen(src);
@@ -52,21 +52,29 @@ static int remove_comments(nd_ctx *ctx, const pstring_t *src, pstring_t *out) {
         return ND_ENOMEM;
 
     while (p < end) {
-        if (*p == '"' || *p == '\'') {
-            const char *q = skip_literal(p, end);
-            pstrcats(out, p, (size_t)(q - p));
-            p = q;
-        } else if (p[0] == '/' && p + 1 < end && p[1] == '*') {
-            const char *q = p + 2;
-            while (q + 1 < end && !(q[0] == '*' && q[1] == '/'))
-                q++;
-            p = q + 1 < end ? q + 2 : end;
-            pstrcatc(out, ' ');
-        } else if (p[0] == '/' && p + 1 < end && p[1] == '/') {
-            while (p < end && *p != '\n')
-                p++;
-        } else {
+        const char *q = nd_skip_opaque(p, end);
+        if (q == p) {
             pstrcatc(out, *p++);
+            continue;
+        }
+        if (*p != '/') {
+            nd_cat(out, p, (size_t)(q - p)); /* literal */
+            p = q;
+            continue;
+        }
+
+        size_t start = blank_line_start(out);
+        const char *rest = q;
+        while (rest < end && (*rest == ' ' || *rest == '\t'))
+            rest++;
+        if (start != (size_t)-1 && rest < end && *rest == '\n') {
+            pstrcut(out, 0, start);
+            p = rest + 1;
+        } else {
+            size_t len = pstrlen(out);
+            if (p[1] == '*' && len && !pf_isspace(pstrbuf(out)[len - 1]))
+                pstrcatc(out, ' ');
+            p = q;
         }
     }
     return ND_OK;
@@ -81,14 +89,14 @@ static int flatten(nd_ctx *ctx, const pstring_t *src, pstring_t *out) {
 
     bool space = false;
     while (p < end) {
-        if (*p == '\\' && p + 1 < end && (p[1] == '\n' || p[1] == '\n')) {
-            p += (p[1] == '\n' && p + 2 < end && p[2] == '\n') ? 3 : 2;
+        if (*p == '\\' && p + 1 < end && p[1] == '\n') {
+            p += 2;
             space = true;
         } else if (pf_isspace((unsigned char)*p)) {
             space = true;
             p++;
         } else if (*p == '"' || *p == '\'') {
-            const char *q = skip_literal(p, end);
+            const char *q = nd_skip_literal(p, end);
             if (space && pstrlen(out))
                 pstrcatc(out, ' ');
             space = false;
@@ -108,8 +116,9 @@ static int flatten(nd_ctx *ctx, const pstring_t *src, pstring_t *out) {
 static size_t match_bracket(const char *s, size_t n, size_t open) {
     int depth = 0;
     for (size_t i = open; i < n; i++) {
-        if (s[i] == '"' || s[i] == '\'') {
-            i = (size_t)(skip_literal(s + i, s + n) - s) - 1;
+        size_t after = (size_t)(nd_skip_opaque(s + i, s + n) - s);
+        if (after != i) {
+            i = after - 1;
         } else if (s[i] == '(' || s[i] == '{' || s[i] == '[') {
             depth++;
         } else if (s[i] == ')' || s[i] == '}' || s[i] == ']') {
@@ -120,13 +129,14 @@ static size_t match_bracket(const char *s, size_t n, size_t open) {
     return n;
 }
 
-/* Finds the first `c` outside of brackets, or `n`. */
+/* Finds the first `c` outside of brackets, literals and comments, or `n`. */
 static size_t find_top(const char *s, size_t n, size_t from, char c) {
     for (size_t i = from; i < n; i++) {
         if (s[i] == c)
             return i;
-        if (s[i] == '"' || s[i] == '\'')
-            i = (size_t)(skip_literal(s + i, s + n) - s) - 1;
+        size_t after = (size_t)(nd_skip_opaque(s + i, s + n) - s);
+        if (after != i)
+            i = after - 1;
         else if (s[i] == '(' || s[i] == '{' || s[i] == '[')
             i = match_bracket(s, n, i);
     }
@@ -164,52 +174,12 @@ static pstring_t ident_before(const char *s, size_t end) {
     return nd_slice(s + start, end - start);
 }
 
-/* Trims, removes trailing blanks per line and dedents lines 2... */
-static int display(
-    nd_ctx *ctx, const pstring_t *src, bool semicolon, pstring_t *out
-) {
+/* Dedented copy of a declaration, ending with a semicolon. */
+static int display(nd_ctx *ctx, const pstring_t *src, pstring_t *out) {
     pstring_t t = nd_trim(src);
-    const char *p = pstrbuf(&t);
-    const char *end = p + pstrlen(&t);
-
-    size_t min_indent = (size_t)-1;
-    for (const char *l = memchr(p, '\n', (size_t)(end - p)); l && l < end;) {
-        const char *s = l + 1;
-        size_t indent = 0;
-        while (s + indent < end && (s[indent] == ' ' || s[indent] == '	'))
-            indent++;
-        if (s + indent < end && s[indent] != '\n' && indent < min_indent)
-            min_indent = indent;
-        l = memchr(s, '\n', (size_t)(end - s));
-    }
-    if (min_indent == (size_t)-1)
-        min_indent = 0;
-
-    if (nd_buf(ctx, out))
+    if (nd_dedent(ctx, &t, out))
         return ND_ENOMEM;
-    bool first = true;
-    while (p <= end) {
-        const char *eol = memchr(p, '\n', (size_t)(end - p));
-        if (!eol)
-            eol = end;
-        const char *s = p;
-        size_t len = (size_t)(eol - p);
-        if (!first) {
-            size_t cut = 0;
-            while (cut < min_indent && cut < len
-                   && (s[cut] == ' ' || s[cut] == '	'))
-                cut++;
-            s += cut;
-            len -= cut;
-            pstrcatc(out, '\n');
-        }
-        while (len && pf_isspace((unsigned char)s[len - 1]))
-            len--;
-        nd_cat(out, s, len);
-        first = false;
-        p = eol + 1;
-    }
-    if (semicolon && pstrlen(out) && pstrbuf(out)[pstrlen(out) - 1] != ';')
+    if (pstrlen(out) && pstrbuf(out)[pstrlen(out) - 1] != ';')
         pstrcatc(out, ';');
     return ND_OK;
 }
@@ -217,6 +187,8 @@ static int display(
 /* ------------------------------------------------------------------------ */
 /* Strip-declaration                                                         */
 /* ------------------------------------------------------------------------ */
+
+typedef bool(word_fn)(const nd_settings *settings, const char *p, size_t n);
 
 static bool is_stripped(const nd_settings *settings, const char *p, size_t n) {
     vec(pstring_t) strip = settings->strip;
@@ -230,9 +202,25 @@ static bool is_stripped(const nd_settings *settings, const char *p, size_t n) {
     return false;
 }
 
-int nd_parse_strip(
+/* Compiler extensions that take arguments, but say nothing about the type. */
+static bool is_attribute(const nd_settings *settings, const char *p, size_t n) {
+    static const char *const words[] = {
+        "__attribute__", "__attribute", "__declspec", "__asm__",
+        "__asm",         "asm",         "_Alignas",   "alignas",
+    };
+    (void)settings;
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        if (word_is(p, n, words[i]))
+            return true;
+    }
+    return false;
+}
+
+/* Copies `text` without the words accepted by `match` and their arguments. */
+static int remove_words(
     nd_ctx *ctx,
     const pstring_t *text,
+    word_fn *match,
     const nd_settings *settings,
     pstring_t *out
 ) {
@@ -244,14 +232,14 @@ int nd_parse_strip(
 
     while (p < end) {
         if (*p == '"' || *p == '\'') {
-            const char *q = skip_literal(p, end);
+            const char *q = nd_skip_literal(p, end);
             pstrcats(out, p, (size_t)(q - p));
             p = q;
         } else if (ident_start(*p)) {
             const char *q = p;
             while (q < end && ident_char(*q))
                 q++;
-            if (is_stripped(settings, p, (size_t)(q - p))) {
+            if (match(settings, p, (size_t)(q - p))) {
                 const char *r = q;
                 while (r < end && pf_isspace((unsigned char)*r))
                     r++;
@@ -273,6 +261,15 @@ int nd_parse_strip(
     return ND_OK;
 }
 
+int nd_parse_strip(
+    nd_ctx *ctx,
+    const pstring_t *text,
+    const nd_settings *settings,
+    pstring_t *out
+) {
+    return remove_words(ctx, text, is_stripped, settings, out);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Parameters and members                                                    */
 /* ------------------------------------------------------------------------ */
@@ -290,108 +287,89 @@ static bool is_type_word(const char *p, size_t n) {
     return false;
 }
 
-/* Splits a flattened declarator `type name[N]` into type and name. If the
-   last token is not a plausible name, `name` is empty. */
-static void split_declarator(
-    const pstring_t *decl, pstring_t *type, pstring_t *name, bool *fnptr
-) {
+/* Finds the name in `ret (*name)(args)`. */
+static bool function_pointer_name(const pstring_t *decl, pstring_t *name) {
     const char *s = pstrbuf(decl);
     size_t n = pstrlen(decl);
-    if (fnptr)
-        *fnptr = false;
+    size_t start = find_top(s, n, 0, '(') + 1;
+    bool pointer = false;
+    while (start < n && (s[start] == ' ' || s[start] == '*'))
+        pointer |= s[start++] == '*';
+    size_t end = start;
+    while (end < n && ident_char(s[end]))
+        end++;
+    if (!pointer || end == start || end >= n || s[end] != ')')
+        return false;
+    *name = nd_slice(s + start, end - start);
+    return true;
+}
 
-    /* function pointer: ret (*name)(args) */
-    size_t paren = find_top(s, n, 0, '(');
-    if (paren < n) {
-        size_t i = paren + 1;
-        while (i < n && (s[i] == ' ' || s[i] == '*'))
-            i++;
-        if (i > paren + 1) {
-            size_t j = i;
-            while (j < n && ident_char(s[j]))
-                j++;
-            if (j > i && j < n && s[j] == ')'
-                && memchr(s + paren, '*', i - paren)) {
-                *name = nd_slice(s + i, j - i);
-                *type = *decl;
-                if (fnptr)
-                    *fnptr = true;
-                return;
-            }
-        }
-    }
-
-    /* trailing array suffixes belong to the declarator */
-    size_t end = n;
-    size_t suffix = n;
+/* Finds the name in `type name[N]`. Fails if the last identifier belongs to
+   the type, as in `unsigned int` or `struct foo`. */
+static bool declarator_name(const pstring_t *decl, pstring_t *name) {
+    const char *s = pstrbuf(decl);
+    size_t end = pstrlen(decl);
     while (end && s[end - 1] == ']') {
-        size_t open = end - 1;
-        while (open && s[open] != '[')
-            open--;
-        suffix = open;
-        end = open;
+        while (end && s[end - 1] != '[')
+            end--;
+        end -= end > 0;
         while (end && s[end - 1] == ' ')
             end--;
     }
 
     pstring_t id = ident_before(s, end);
-    size_t id_start = (size_t)(pstrbuf(&id) - s);
-    size_t before = id_start;
-    while (before && s[before - 1] == ' ')
-        before--;
+    pstring_t type = nd_slice(s, (size_t)(pstrbuf(&id) - s));
+    type = nd_trim(&type);
+    if (nd_empty(&id) || nd_empty(&type)
+        || is_type_word(pstrbuf(&id), pstrlen(&id)))
+        return false;
 
-    bool is_name = pstrlen(&id) > 0 && before > 0
-        && !is_type_word(pstrbuf(&id), pstrlen(&id));
-    if (is_name) {
-        pstring_t prev = ident_before(s, before);
-        if (pstrlen(&prev) > 0
-            && (word_is(pstrbuf(&prev), pstrlen(&prev), "struct")
-                || word_is(pstrbuf(&prev), pstrlen(&prev), "union")
-                || word_is(pstrbuf(&prev), pstrlen(&prev), "enum")))
-            is_name = false;
-    }
-
-    if (!is_name) {
-        *type = *decl;
-        *name = nd_slice(s + n, 0);
-        return;
-    }
+    pstring_t prev = ident_before(pstrbuf(&type), pstrlen(&type));
+    if (nd_eq(&prev, "struct") || nd_eq(&prev, "union") || nd_eq(&prev, "enum"))
+        return false;
     *name = id;
-    *type = nd_slice(s, before); /* array suffix re-added by the caller */
-    (void)suffix;
+    return true;
 }
 
-static int make_type(
+/* Splits a flattened declarator into its name and type:
+
+       char *argv[]        -> argv, char *[]
+       int (*cb)(int)      -> cb,   the whole declarator
+       unsigned int        -> (empty), unsigned int
+
+   `base`, if not NULL, receives the type in front of the name. */
+static int split_declarator(
     nd_ctx *ctx,
     const pstring_t *decl,
-    const pstring_t *type,
-    const pstring_t *name,
-    pstring_t *out
+    pstring_t *name,
+    pstring_t *type,
+    pstring_t *base
 ) {
-    /* `char *argv[]` -> `char *[]`: base type plus the array suffix. */
-    if (nd_empty(name) || type == decl || pstrbuf(type) == pstrbuf(decl)) {
-        if (pstrlen(type) == pstrlen(decl) || nd_empty(name))
-            return nd_dup(ctx, out, type);
-    }
+    *name = (pstring_t) { 0 };
+    *type = *decl;
+    if (base)
+        *base = *decl;
+    if (function_pointer_name(decl, name) || !declarator_name(decl, name))
+        return ND_OK;
+
     const char *s = pstrbuf(decl);
-    size_t n = pstrlen(decl);
-    size_t name_end = (size_t)(pstrbuf(name) - s) + pstrlen(name);
-    if (nd_buf(ctx, out))
+    const char *after = pstrbuf(name) + pstrlen(name);
+    pstring_t front = nd_slice(s, (size_t)(pstrbuf(name) - s));
+    pstring_t suffix = nd_slice(after, (size_t)(s + pstrlen(decl) - after));
+    front = nd_trim(&front);
+    suffix = nd_trim(&suffix);
+    if (base)
+        *base = front;
+    if (nd_buf(ctx, type))
         return ND_ENOMEM;
-    pstrcat(out, type);
-    if (name_end < n) {
-        pstring_t suffix = nd_slice(s + name_end, n - name_end);
-        pstring_t t = nd_trim(&suffix);
-        pstrcat(out, &t);
-    }
+    pstrcat(type, &front);
+    pstrcat(type, &suffix);
     return ND_OK;
 }
 
 struct param_ctx {
     nd_ctx *ctx;
     vec(nd_param) out;
-    size_t count;
-    pstring_t first;
 };
 
 static int param_piece(const pstring_t *piece, size_t index, void *user) {
@@ -399,9 +377,6 @@ static int param_piece(const pstring_t *piece, size_t index, void *user) {
     (void)index;
     if (nd_empty(piece))
         return ND_OK;
-    pc->count++;
-    if (pc->count == 1)
-        pc->first = *piece;
 
     nd_param param;
     memset(&param, 0, sizeof(param));
@@ -409,39 +384,72 @@ static int param_piece(const pstring_t *piece, size_t index, void *user) {
         param.variadic = true;
         param.type = *piece;
         param.decl = *piece;
-        vecpush(pc->out, &param, 1);
-        return ND_OK;
+    } else if (
+        flatten(pc->ctx, piece, &param.decl)
+        || split_declarator(
+            pc->ctx, &param.decl, &param.name, &param.type, NULL
+        )
+    ) {
+        return ND_ENOMEM;
     }
-
-    pstring_t flat, type, name;
-    if (flatten(pc->ctx, piece, &flat))
-        return ND_ENOMEM;
-    split_declarator(&flat, &type, &name, NULL);
-    param.decl = flat;
-    param.name = name;
-    if (make_type(pc->ctx, &flat, &type, &name, &param.type))
-        return ND_ENOMEM;
     vecpush(pc->out, &param, 1);
     return ND_OK;
 }
 
-int nd_parse_params(
-    nd_ctx *ctx, nd_loc loc, const pstring_t *list, vec(nd_param) out
-) {
-    (void)loc;
+/* Macro parameters are bare names, never types. */
+static int macro_param_piece(const pstring_t *piece, size_t index, void *user) {
+    struct param_ctx *pc = user;
+    (void)index;
+    if (nd_empty(piece))
+        return ND_OK;
+
+    nd_param param;
+    memset(&param, 0, sizeof(param));
+    param.name = *piece;
+    param.decl = *piece;
+    param.variadic = nd_eq(piece, "...");
+    vecpush(pc->out, &param, 1);
+    return ND_OK;
+}
+
+int nd_parse_params(nd_ctx *ctx, const pstring_t *list, vec(nd_param) out) {
     pstring_t t = nd_trim(list);
     if (nd_empty(&t) || nd_eq(&t, "void"))
         return ND_OK;
-    struct param_ctx pc = { ctx, out, 0, { 0 } };
+    struct param_ctx pc = { ctx, out };
     return each_piece(&t, ',', param_piece, &pc);
 }
 
 struct member_ctx {
     nd_ctx *ctx;
     vec(nd_member) out;
-    bool is_enum;
-    pstring_t base_type; /* type shared by `int a, b;` */
+    size_t statement;
+    pstring_t base_type; /* type shared by `int a, *b;` */
 };
+
+static int enumerator_piece(const pstring_t *piece, size_t index, void *user) {
+    struct member_ctx *mc = user;
+    (void)index;
+    if (nd_empty(piece))
+        return ND_OK;
+
+    nd_member m;
+    memset(&m, 0, sizeof(m));
+    if (flatten(mc->ctx, piece, &m.decl))
+        return ND_ENOMEM;
+    const char *s = pstrbuf(&m.decl);
+    size_t n = pstrlen(&m.decl);
+    size_t eq = find_top(s, n, 0, '=');
+    pstring_t name = nd_slice(s, eq);
+    m.name = nd_trim(&name);
+    if (eq < n) {
+        pstring_t value = nd_slice(s + eq + 1, n - eq - 1);
+        m.value = nd_trim(&value);
+    }
+    m.statement = mc->statement++;
+    vecpush(mc->out, &m, 1);
+    return ND_OK;
+}
 
 static int member_piece(const pstring_t *piece, size_t index, void *user) {
     struct member_ctx *mc = user;
@@ -450,101 +458,119 @@ static int member_piece(const pstring_t *piece, size_t index, void *user) {
 
     nd_member m;
     memset(&m, 0, sizeof(m));
-    pstring_t flat;
-    if (flatten(mc->ctx, piece, &flat))
-        return ND_ENOMEM;
-    m.decl = flat;
+    m.decl = *piece;
+    m.statement = mc->statement;
 
-    if (mc->is_enum) {
-        const char *s = pstrbuf(&flat);
-        size_t n = pstrlen(&flat);
-        size_t eq = find_top(s, n, 0, '=');
-        pstring_t left = nd_slice(s, eq);
-        pstring_t lt = nd_trim(&left);
-        m.name = lt;
-        if (eq < n) {
-            pstring_t right = nd_slice(s + eq + 1, n - eq - 1);
-            m.value = nd_trim(&right);
-        }
-        vecpush(mc->out, &m, 1);
-        return ND_OK;
+    const char *s = pstrbuf(piece);
+    pstring_t decl = nd_slice(s, find_top(s, pstrlen(piece), 0, ':'));
+    decl = nd_trim(&decl); /* without the bit-field width */
+
+    if (index > 0) {
+        /* `*b` of `char a, *b;` becomes `char *b` */
+        pstring_t full;
+        if (nd_buf(mc->ctx, &full))
+            return ND_ENOMEM;
+        nd_printf(&full, "%P %P", &mc->base_type, &decl);
+        decl = full;
     }
 
-    /* struct/union: `int a, b;` is split on commas by the caller */
-    const char *s = pstrbuf(&flat);
-    size_t n = pstrlen(&flat);
-    size_t colon = find_top(s, n, 0, ':'); /* bit-field */
-    pstring_t decl = nd_slice(s, colon);
-    decl = nd_trim(&decl);
-
-    pstring_t type, name;
-    if (index == 0 || nd_empty(&mc->base_type)) {
-        split_declarator(&decl, &type, &name, NULL);
-        if (index == 0)
-            mc->base_type = type;
-        if (make_type(mc->ctx, &decl, &type, &name, &m.type))
-            return ND_ENOMEM;
-        m.name = name;
-    } else {
-        /* `char a, *b;`: shared base type plus this declarator's pointers */
-        pstring_t id = ident_before(pstrbuf(&decl), pstrlen(&decl));
-        m.name = id;
-        size_t stars = 0;
-        while (
-            stars < pstrlen(&decl)
-            && (pstrbuf(&decl)[stars] == '*' || pstrbuf(&decl)[stars] == ' '))
-            stars++;
-        pstring_t base = mc->base_type;
-        size_t bl = pstrlen(&base);
-        while (
-            bl
-            && (pstrbuf(&base)[bl - 1] == '*' || pstrbuf(&base)[bl - 1] == ' '))
-            bl--;
-        if (nd_buf(mc->ctx, &m.type))
-            return ND_ENOMEM;
-        nd_cat(&m.type, pstrbuf(&base), bl);
-        if (stars) {
-            pstrcatc(&m.type, ' ');
-            pstring_t sp = nd_slice(pstrbuf(&decl), stars);
-            sp = nd_trim(&sp);
-            pstrcat(&m.type, &sp);
-        }
+    pstring_t base;
+    if (split_declarator(mc->ctx, &decl, &m.name, &m.type, &base))
+        return ND_ENOMEM;
+    if (index == 0) {
+        pstrrstrip(&base, " *");
+        mc->base_type = base;
     }
     vecpush(mc->out, &m, 1);
     return ND_OK;
 }
 
-struct stmt_ctx {
-    struct member_ctx *mc;
-    nd_ctx *ctx;
-};
-
 static int member_stmt(const pstring_t *stmt, size_t index, void *user) {
-    struct stmt_ctx *sc = user;
+    struct member_ctx *mc = user;
     (void)index;
     if (nd_empty(stmt))
         return ND_OK;
-    sc->mc->base_type = (pstring_t) { 0 };
     pstring_t flat;
-    if (flatten(sc->ctx, stmt, &flat))
+    if (flatten(mc->ctx, stmt, &flat))
         return ND_ENOMEM;
     /* a comma at depth 0 separates declarators sharing the base type */
-    return each_piece(&flat, ',', member_piece, sc->mc);
+    int rc = each_piece(&flat, ',', member_piece, mc);
+    mc->statement++;
+    return rc;
 }
 
 int nd_parse_members(
-    nd_ctx *ctx,
-    nd_loc loc,
-    const pstring_t *body,
-    bool is_enum,
-    vec(nd_member) out
+    nd_ctx *ctx, const pstring_t *body, bool is_enum, vec(nd_member) out
 ) {
-    (void)loc;
-    struct member_ctx mc = { ctx, out, is_enum, { 0 } };
-    if (is_enum)
-        return each_piece(body, ',', member_piece, &mc);
-    struct stmt_ctx sc = { &mc, ctx };
-    return each_piece(body, ';', member_stmt, &sc);
+    struct member_ctx mc = { ctx, out, 0, { 0 } };
+    return is_enum ? each_piece(body, ',', enumerator_piece, &mc)
+                   : each_piece(body, ';', member_stmt, &mc);
+}
+
+static int add_member_doc(
+    nd_ctx *ctx, vec(nd_member) members, size_t statement, const pstring_t *body
+) {
+    pstring_t text;
+    if (nd_comment_text(ctx, body, &text))
+        return ND_ENOMEM;
+    pstring_t doc = nd_trim(&text);
+    if (nd_empty(&doc))
+        return ND_OK;
+
+    for (size_t i = 0; i < veclen(members); i++) {
+        nd_member *m = vecptr(members, i);
+        if (m->statement != statement)
+            continue;
+        if (nd_empty(&m->doc)) {
+            m->doc = doc;
+            continue;
+        }
+        pstring_t joined;
+        if (nd_buf(ctx, &joined))
+            return ND_ENOMEM;
+        nd_printf(&joined, "%P\n\n%P", &m->doc, &doc);
+        m->doc = joined;
+    }
+    return ND_OK;
+}
+
+/* Attaches the doc comments inside of the braces of `text`, the declaration
+   with its comments, to the parsed members. A comment opened with slash, two
+   stars and `<` describes the member before it, others the one after it. */
+static int attach_member_docs(
+    nd_ctx *ctx, const pstring_t *text, bool is_enum, vec(nd_member) members
+) {
+    const char *s = pstrbuf(text);
+    size_t n = pstrlen(text);
+    size_t open = find_top(s, n, 0, '{');
+    const char *end = s + match_bracket(s, n, open);
+    const char *p = s + open + 1;
+
+    size_t statement = 0;
+    bool started = false; /* something of `statement` was already seen */
+    while (p < end) {
+        const char *q = nd_skip_opaque(p, end);
+        if (q - p >= 5 && memcmp(p, "/**", 3) == 0 && p[3] != '*') {
+            bool trailing = p[3] == '<';
+            const char *from = p + (trailing ? 4 : 3);
+            pstring_t body = nd_slice(from, (size_t)(q - 2 - from));
+            size_t target = statement - (trailing && !started && statement);
+            if (add_member_doc(ctx, members, target, &body))
+                return ND_ENOMEM;
+        } else if (q != p) {
+            started |= *p != '/';
+        } else if (*p == (is_enum ? ',' : ';')) {
+            statement += started;
+            started = false;
+        } else if (*p == '(' || *p == '{' || *p == '[') {
+            q = s + match_bracket(s, n, (size_t)(p - s));
+            started = true;
+        } else {
+            started |= !pf_isspace((unsigned char)*p);
+        }
+        p = q == p ? p + 1 : q;
+    }
+    return ND_OK;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -560,11 +586,7 @@ static int init_decl(nd_ctx *ctx, nd_loc loc, nd_decl *d) {
 }
 
 static int parse_macro(
-    nd_ctx *ctx,
-    nd_loc loc,
-    const pstring_t *stmt,
-    const nd_settings *settings,
-    nd_decl *d
+    nd_ctx *ctx, nd_loc loc, const pstring_t *stmt, nd_decl *d
 ) {
     pstring_t flat;
     if (flatten(ctx, stmt, &flat))
@@ -608,31 +630,8 @@ static int parse_macro(
         pstring_t list = nd_trim(&inner);
         d->target = list;
 
-        struct param_ctx pc = { ctx, d->params, 0, { 0 } };
-        pstring_t t = list;
-        if (!nd_empty(&t)) {
-            /* macro parameters are bare names, never types */
-            const char *p = pstrbuf(&t);
-            size_t pn = pstrlen(&t), from = 0;
-            while (from <= pn) {
-                size_t to = from;
-                while (to < pn && p[to] != ',')
-                    to++;
-                pstring_t raw = nd_slice(p + from, to - from);
-                pstring_t name = nd_trim(&raw);
-                if (!nd_empty(&name)) {
-                    nd_param param;
-                    memset(&param, 0, sizeof(param));
-                    param.name = name;
-                    param.decl = name;
-                    param.variadic = nd_eq(&name, "...");
-                    vecpush(d->params, &param, 1);
-                }
-                from = to + 1;
-            }
-        }
-        (void)pc;
-        (void)settings;
+        struct param_ctx pc = { ctx, d->params };
+        each_piece(&list, ',', macro_param_piece, &pc);
 
         pstring_t txt;
         if (nd_buf(ctx, &txt))
@@ -647,14 +646,8 @@ static int parse_macro(
 }
 
 static int parse_tag(
-    nd_ctx *ctx,
-    nd_loc loc,
-    const pstring_t *flat,
-    bool typedefd,
-    const nd_settings *settings,
-    nd_decl *d
+    nd_ctx *ctx, nd_loc loc, const pstring_t *flat, bool typedefd, nd_decl *d
 ) {
-    (void)settings;
     const char *s = pstrbuf(flat);
     size_t n = pstrlen(flat);
     size_t i = 0;
@@ -692,9 +685,7 @@ static int parse_tag(
 
     if (open < n) {
         pstring_t body = nd_slice(s + open + 1, close - open - 1);
-        if (nd_parse_members(
-                ctx, loc, &body, d->kind == ND_DECL_ENUM, d->members
-            ))
+        if (nd_parse_members(ctx, &body, d->kind == ND_DECL_ENUM, d->members))
             return ND_ENOMEM;
     }
 
@@ -780,7 +771,7 @@ static int parse_function_like(
                 "typedef is not a function pointer; expected 'ret "
                 "(*name)(args)'"
             );
-        return nd_parse_params(ctx, loc, &list, d->params);
+        return nd_parse_params(ctx, &list, d->params);
     }
 
     if (groups > 1 && !settings->macro_generics)
@@ -801,7 +792,64 @@ static int parse_function_like(
     pstring_t ret = nd_slice(s, (size_t)(pstrbuf(&name) - s));
     d->return_type = nd_trim(&ret);
     pstring_t list = nd_slice(s + last_open + 1, last_close - last_open - 1);
-    return nd_parse_params(ctx, loc, &list, d->params);
+    return nd_parse_params(ctx, &list, d->params);
+}
+
+/* typedef type name[N]; */
+static int parse_alias(
+    nd_ctx *ctx, nd_loc loc, const pstring_t *flat, nd_decl *d
+) {
+    pstring_t decl = nd_slice(pstrbuf(flat) + 7, pstrlen(flat) - 7);
+    decl = nd_trim(&decl);
+    d->kind = ND_DECL_TYPEDEF;
+    if (split_declarator(ctx, &decl, &d->name, &d->target, NULL))
+        return ND_ENOMEM;
+    if (nd_empty(&d->name)) {
+        nd_warn(ctx, loc, "typedef without a name");
+        return ND_EPARSE;
+    }
+    return ND_OK;
+}
+
+/* `extern int x;` or `int x[3] = {...};` */
+static int parse_variable(
+    nd_ctx *ctx, nd_loc loc, const pstring_t *flat, nd_decl *d
+) {
+    const char *s = pstrbuf(flat);
+    size_t n = pstrlen(flat);
+    pstring_t decl = nd_slice(s, find_top(s, n, 0, '='));
+    decl = nd_trim(&decl);
+    d->kind = ND_DECL_VARIABLE;
+    if (split_declarator(ctx, &decl, &d->name, &d->return_type, NULL))
+        return ND_ENOMEM;
+    if (nd_empty(&d->name)) {
+        nd_warn(
+            ctx,
+            loc,
+            "cannot parse declaration '%.*s'",
+            (int)(n > 60 ? 60 : n),
+            s
+        );
+        return ND_EPARSE;
+    }
+    return ND_OK;
+}
+
+/* Whether `flat` declares a struct, union or enum, with or without a typedef.
+   `struct foo bar(...)` returns a struct: a function, not a tag. */
+static bool declares_tag(const pstring_t *flat, bool typedefd) {
+    size_t skip = typedefd ? 7 : 0;
+    pstring_t rest = nd_slice(pstrbuf(flat) + skip, pstrlen(flat) - skip);
+    rest = nd_trim(&rest);
+    if (!starts_word(&rest, "struct") && !starts_word(&rest, "union")
+        && !starts_word(&rest, "enum"))
+        return false;
+
+    const char *s = pstrbuf(&rest);
+    size_t n = pstrlen(&rest);
+    if (find_top(s, n, 0, '{') < n)
+        return true;
+    return find_top(s, n, 0, '(') >= n;
 }
 
 int nd_parse_decl(
@@ -811,179 +859,128 @@ int nd_parse_decl(
     const nd_settings *settings,
     nd_decl *out
 ) {
-    nd_decl *d = out;
-    if (init_decl(ctx, loc, d))
+    pstring_t cleaned;
+    if (init_decl(ctx, loc, out) || remove_comments(ctx, text, &cleaned))
         return ND_ENOMEM;
-
-    pstring_t t = nd_trim(text);
+    pstring_t t = nd_trim(&cleaned);
     if (nd_empty(&t))
         return ND_EPARSE;
-
     if (pstrbuf(&t)[0] == '#')
-        return parse_macro(ctx, loc, &t, settings, d);
+        return parse_macro(ctx, loc, &t, out);
 
-    pstring_t stripped, flat;
-    if (nd_parse_strip(ctx, &t, settings, &stripped)
-        || flatten(ctx, &stripped, &flat))
+    /* `shown` keeps the layout and attributes, `flat` is what gets parsed */
+    pstring_t shown, plain, flat;
+    if (nd_parse_strip(ctx, &t, settings, &shown)
+        || remove_words(ctx, &shown, is_attribute, settings, &plain)
+        || flatten(ctx, &plain, &flat))
         return ND_ENOMEM;
 
     const char *s = pstrbuf(&flat);
     size_t n = pstrlen(&flat);
+    size_t paren = find_top(s, n, 0, '(');
     bool typedefd = starts_word(&flat, "typedef");
-
-    /* display text: original layout minus stripped macros, no body */
-    size_t brace = find_top(pstrbuf(&stripped), pstrlen(&stripped), 0, '{');
-    bool is_tagged;
-    {
-        pstring_t rest = typedefd ? nd_slice(s + 7, n - 7) : flat;
-        rest = nd_trim(&rest);
-        is_tagged = starts_word(&rest, "struct") || starts_word(&rest, "union")
-            || starts_word(&rest, "enum");
-        if (is_tagged) {
-            /* `struct foo bar(...)` returns a struct: a function, not a tag */
-            const char *r = pstrbuf(&rest);
-            size_t rn = pstrlen(&rest);
-            size_t b = find_top(r, rn, 0, '{');
-            size_t p = find_top(r, rn, 0, '(');
-            is_tagged = b < rn || p >= rn;
-        }
-    }
-
-    pstring_t shown = stripped;
-    if (!is_tagged && brace < pstrlen(&stripped))
-        shown = nd_slice(pstrbuf(&stripped), brace);
+    char hidden = '{'; /* what follows this is not displayed */
 
     int rc;
-    if (is_tagged)
-        rc = parse_tag(ctx, loc, &flat, typedefd, settings, d);
-    else if (typedefd && find_top(s, n, 0, '(') < n)
-        rc = parse_function_like(ctx, loc, &flat, settings, true, d);
-    else if (typedefd) {
-        /* typedef type name[N]; */
-        pstring_t decl = nd_slice(s + 8, n - 8);
-        decl = nd_trim(&decl);
-        pstring_t type, name;
-        split_declarator(&decl, &type, &name, NULL);
-        d->kind = ND_DECL_TYPEDEF;
-        d->name = name;
-        d->target = type;
-        if (nd_empty(&name)) {
-            nd_warn(ctx, loc, "typedef without a name");
-            rc = ND_EPARSE;
-        } else {
-            rc = ND_OK;
-        }
-    } else if (
-        find_top(s, n, 0, '(') < n
-        && find_top(s, n, 0, '=') > find_top(s, n, 0, '(')
-    ) {
-        rc = parse_function_like(ctx, loc, &flat, settings, false, d);
+    if (declares_tag(&flat, typedefd)) {
+        rc = parse_tag(ctx, loc, &flat, typedefd, out);
+        if (rc == ND_OK && veclen(out->members) > 0)
+            rc = attach_member_docs(
+                ctx, text, out->kind == ND_DECL_ENUM, out->members
+            );
+        hidden = 0;
+    } else if (typedefd && paren < n) {
+        rc = parse_function_like(ctx, loc, &flat, settings, true, out);
+    } else if (typedefd) {
+        rc = parse_alias(ctx, loc, &flat, out);
+    } else if (paren < find_top(s, n, 0, '=')) {
+        rc = parse_function_like(ctx, loc, &flat, settings, false, out);
     } else {
-        /* variable: `extern int x;` or `int x[3] = {...};` */
-        size_t eq = find_top(s, n, 0, '=');
-        pstring_t decl = nd_slice(s, eq);
-        decl = nd_trim(&decl);
-        pstring_t type, name;
-        split_declarator(&decl, &type, &name, NULL);
-        d->kind = ND_DECL_VARIABLE;
-        d->name = name;
-        d->return_type = type;
-        if (nd_empty(&name)) {
-            nd_warn(
-                ctx,
-                loc,
-                "cannot parse declaration '%.*s'",
-                (int)(n > 60 ? 60 : n),
-                s
-            );
-            rc = ND_EPARSE;
-        } else {
-            rc = ND_OK;
-        }
-        if (eq < n)
-            shown = nd_slice(
-                pstrbuf(&stripped),
-                find_top(pstrbuf(&stripped), pstrlen(&stripped), 0, '=')
-            );
+        rc = parse_variable(ctx, loc, &flat, out);
+        hidden = '=';
     }
     if (rc)
         return rc;
 
-    if (display(ctx, &shown, true, &d->text))
-        return ND_ENOMEM;
-    return ND_OK;
+    if (hidden)
+        shown = nd_slice(
+            pstrbuf(&shown),
+            find_top(pstrbuf(&shown), pstrlen(&shown), 0, hidden)
+        );
+    return display(ctx, &shown, &out->text);
 }
 
 /* ------------------------------------------------------------------------ */
 /* Blocks                                                                    */
 /* ------------------------------------------------------------------------ */
 
-/* Splits a cleaned block into statements. */
-static int split_statements(
-    nd_ctx *ctx, const pstring_t *block, vec(pstring_t) out
-) {
-    (void)ctx;
-    const char *s = pstrbuf(block);
-    size_t n = pstrlen(block);
-    size_t i = 0;
+/* Returns the end of the preprocessor directive at `p`. */
+static const char *directive_end(const char *p, const char *end) {
+    while (p < end && *p != '\n') {
+        const char *q = nd_skip_opaque(p, end);
+        if (q != p)
+            p = q;
+        else
+            p += *p == '\\' && p + 1 < end ? 2 : 1;
+    }
+    return p;
+}
 
-    while (i < n) {
-        while (i < n && pf_isspace((unsigned char)s[i]))
-            i++;
-        if (i >= n)
-            break;
-        size_t start = i;
-
-        if (s[i] == '#') {
-            while (i < n && s[i] != '\n') {
-                if (s[i] == '\\' && i + 1 < n)
-                    i++;
-                i++;
-            }
-            pstring_t stmt = nd_slice(s + start, i - start);
-            if (n - start > 7 && memcmp(s + start, "#define", 7) == 0) {
-                vecpush(out, &stmt, 1);
-            }
+/* Returns the end of the declaration at `p`: a `;` at depth 0, or the closing
+   brace of a function body. */
+static const char *declaration_end(const char *p, const char *end) {
+    char last = 0; /* last character that isn't blank or in a comment */
+    while (p < end && *p != ';') {
+        const char *q = nd_skip_opaque(p, end);
+        if (q != p) {
+            last = *p == '/' ? last : *p;
+            p = q;
             continue;
         }
-
-        size_t last_sig = i; /* last non-blank char before a brace */
-        for (; i < n; i++) {
-            char c = s[i];
-            if (c == '"' || c == '\'') {
-                i = (size_t)(skip_literal(s + i, s + n) - s) - 1;
-            } else if (c == '(' || c == '[') {
-                i = match_bracket(s, n, i);
-                if (i >= n)
-                    break;
-                last_sig = i;
-            } else if (c == '{') {
-                size_t close = match_bracket(s, n, i);
-                bool body = s[last_sig] == ')';
-                i = close;
-                if (i >= n)
-                    break;
-                if (body) {
-                    i++;
-                    break;
-                }
-                last_sig = i;
-            } else if (c == ';') {
-                break;
-            } else if (!pf_isspace((unsigned char)c)) {
-                last_sig = i;
-            }
+        if (*p == '(' || *p == '[' || *p == '{') {
+            bool body = *p == '{' && last == ')';
+            p += match_bracket(p, (size_t)(end - p), 0);
+            if (p >= end)
+                return end;
+            if (body)
+                return p + 1;
         }
-        if (i > n)
-            i = n;
-        pstring_t stmt = nd_slice(s + start, i - start);
-        pstring_t tr = nd_trim(&stmt);
-        if (!nd_empty(&tr))
-            vecpush(out, &tr, 1);
-        if (i < n && s[i] == ';')
-            i++;
+        if (!pf_isspace((unsigned char)*p))
+            last = *p;
+        p++;
     }
-    return ND_OK;
+    return p;
+}
+
+const char *nd_parse_skip_blank(const char *p, const char *end) {
+    while (p < end) {
+        if (pf_isspace((unsigned char)*p) || *p == ';')
+            p++;
+        else if (*p == '/' && nd_skip_opaque(p, end) != p)
+            p = nd_skip_opaque(p, end);
+        else
+            break;
+    }
+    return p;
+}
+
+bool nd_parse_next(const char **cursor, const char *end, pstring_t *out) {
+    const char *p = nd_parse_skip_blank(*cursor, end);
+    *cursor = p;
+    if (p >= end)
+        return false;
+    *cursor = *p == '#' ? directive_end(p, end) : declaration_end(p, end);
+    *out = nd_slice(p, (size_t)(*cursor - p));
+    return true;
+}
+
+bool nd_parse_is_define(const pstring_t *statement) {
+    pstring_t s = nd_trim(statement);
+    if (nd_empty(&s) || pstrbuf(&s)[0] != '#')
+        return false;
+    s = nd_slice(pstrbuf(&s) + 1, pstrlen(&s) - 1);
+    s = nd_trim(&s);
+    return starts_word(&s, "define");
 }
 
 int nd_parse_block(
@@ -993,33 +990,33 @@ int nd_parse_block(
     const nd_settings *settings,
     vec(nd_decl) out
 ) {
-    pstring_t cleaned;
-    if (remove_comments(ctx, block, &cleaned))
-        return ND_ENOMEM;
-
-    vec(pstring_t) stmts = vecnew(pstring_t, ctx->alloc);
-    if (!stmts || split_statements(ctx, &cleaned, stmts))
-        return ND_ENOMEM;
-
+    const char *p = pstrbuf(block);
+    const char *end = p + pstrlen(block);
+    pstring_t statement;
     int count = 0;
-    size_t total = veclen(stmts);
-    for (size_t i = 0; i < total; i++) {
-        if (i > 0 && !settings->decl_variants) {
-            nd_warn(
-                ctx,
-                loc,
-                "ignoring %zu extra declaration(s); use "
-                "Enable-declaration-variants to document variants",
-                total - 1
-            );
-            break;
-        }
-        pstring_t stmt = vecget(stmts, i);
+    size_t total = 0;
+
+    while (nd_parse_next(&p, end, &statement)) {
+        if (pstrbuf(&statement)[0] == '#' && !nd_parse_is_define(&statement))
+            continue;
+        if (total++ > 0 && !settings->decl_variants)
+            continue;
         nd_decl d;
-        if (nd_parse_decl(ctx, loc, &stmt, settings, &d) == ND_OK) {
+        int rc = nd_parse_decl(ctx, loc, &statement, settings, &d);
+        if (rc == ND_ENOMEM)
+            return rc;
+        if (rc == ND_OK) {
             vecpush(out, &d, 1);
             count++;
         }
     }
+    if (total > 1 && !settings->decl_variants)
+        nd_warn(
+            ctx,
+            loc,
+            "ignoring %zu extra declaration(s); use "
+            "Enable-declaration-variants to document variants",
+            total - 1
+        );
     return count;
 }

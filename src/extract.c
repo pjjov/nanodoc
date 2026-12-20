@@ -9,6 +9,8 @@
 
 #include "extract.h"
 
+#include "scan.h"
+
 #include <cpolyfill/ctype.h>
 #include <cpolyfill/string.h>
 
@@ -45,33 +47,8 @@ int nd_settings_init(nd_ctx *ctx, nd_settings *settings) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Scanning helpers                                                          */
+/* Declaration blocks                                                        */
 /* ------------------------------------------------------------------------ */
-
-/* Returns the pointer after the string/char literal starting at `p`. */
-static const char *skip_quoted(const char *p, const char *end) {
-    char quote = *p++;
-    while (p < end && *p != quote) {
-        if (*p == '\\' && p + 1 < end)
-            p++;
-        else if (*p == '\n')
-            return p; /* unterminated: stop at the line end */
-        p++;
-    }
-    return p < end ? p + 1 : end;
-}
-
-/* Returns the pointer after the comment starting at `p` (block or line). */
-static const char *skip_comment(const char *p, const char *end) {
-    if (p[1] == '/') {
-        while (p < end && *p != '\n')
-            p++;
-        return p;
-    }
-    pstring_t rest = nd_slice(p + 2, (size_t)(end - p - 2));
-    char *close = pstrstr(&rest, PSTR("*/"));
-    return close ? close + 2 : end;
-}
 
 size_t nd_extract_block(const pstring_t *text, pstring_t *block) {
     const char *base = pstrbuf(text);
@@ -79,8 +56,6 @@ size_t nd_extract_block(const pstring_t *text, pstring_t *block) {
     const char *p = base;
 
     while (p < end && (*p == ' ' || *p == '\t' || *p == '\n'))
-        p++;
-    if (p < end && *p == '\n')
         p++;
 
     const char *start = p;
@@ -108,7 +83,7 @@ size_t nd_extract_block(const pstring_t *text, pstring_t *block) {
             continue;
         }
 
-        if (c == ' ' || c == '\t' || c == '\n') {
+        if (c == ' ' || c == '\t') {
             p++;
             continue;
         }
@@ -121,15 +96,11 @@ size_t nd_extract_block(const pstring_t *text, pstring_t *block) {
         }
         bol = false;
 
-        if (c == '"' || c == '\'') {
-            p = skip_quoted(p, end);
-        } else if (c == '/' && p + 1 < end && (p[1] == '*' || p[1] == '/')) {
-            p = skip_comment(p, end);
-        } else if (
-            c == '\\' && p + 1 < end
-            && (p[1] == '\n' || (p[1] == '\n' && p + 2 < end))
-        ) {
-            p += (p[1] == '\n') ? 3 : 2; /* line continuation */
+        const char *after = nd_skip_opaque(p, end);
+        if (after != p) {
+            p = after;
+        } else if (c == '\\' && p + 1 < end && p[1] == '\n') {
+            p += 2; /* line continuation */
         } else {
             if (c == '(' || c == '{' || c == '[')
                 depth++;
@@ -148,6 +119,17 @@ size_t nd_extract_block(const pstring_t *text, pstring_t *block) {
 /* Files                                                                     */
 /* ------------------------------------------------------------------------ */
 
+/* Turns every CRLF into LF, so that no later stage has to care. */
+static pstring_t normalize_newlines(const pstring_t *text) {
+    char *buffer = pstrbuf(text);
+    size_t len = pstrlen(text), kept = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (buffer[i] != '\r' || i + 1 >= len || buffer[i + 1] != '\n')
+            buffer[kept++] = buffer[i];
+    }
+    return nd_slice(buffer, kept);
+}
+
 int nd_extract_read(nd_ctx *ctx, const char *path, pstring_t *out) {
     memset(out, 0, sizeof(*out));
     if (pstralloc(out, 4096, ctx->alloc))
@@ -156,6 +138,7 @@ int nd_extract_read(nd_ctx *ctx, const char *path, pstring_t *out) {
         nd_warn(ctx, (nd_loc) { path, 0 }, "cannot read file");
         return ND_EIO;
     }
+    *out = normalize_newlines(out);
     return ND_OK;
 }
 
@@ -163,20 +146,12 @@ int nd_extract_read(nd_ctx *ctx, const char *path, pstring_t *out) {
 /* Keyword lines                                                             */
 /* ------------------------------------------------------------------------ */
 
-/* Finds the end of the line at `p`: returns the pointer to '
-' or `end`. */
-static const char *line_end(const char *p, const char *end) {
-    while (p < end && *p != '\n')
-        p++;
-    return p;
-}
-
 int nd_extract_keyword_line(
     nd_ctx *ctx, nd_loc loc, pstring_t *cursor, vec(nd_keyword) out
 ) {
     const char *base = pstrbuf(cursor);
     const char *end = base + pstrlen(cursor);
-    const char *eol = line_end(base, end);
+    const char *eol = nd_line_end(base, end);
     pstring_t line = nd_slice(base, (size_t)(eol - base));
 
     pstring_t items[3];
@@ -229,7 +204,7 @@ int nd_extract_keyword_line(
                 return ND_ENOMEM;
         }
         value = decoded;
-        next = line_end(q + 1, end);
+        next = nd_line_end(q + 1, end);
     } else {
         value = nd_trim(&value);
     }
@@ -369,81 +344,6 @@ static bool is_module_keyword(enum nd_keyword_id id) {
 /* Comment bodies                                                            */
 /* ------------------------------------------------------------------------ */
 
-/* Removes the comment decoration of `body` (everything between the opener
-   and the closer) and dedents it. */
-static int clean_body(nd_ctx *ctx, const pstring_t *body, pstring_t *out) {
-    const char *p = pstrbuf(body);
-    const char *end = p + pstrlen(body);
-
-    struct line {
-        const char *text;
-        size_t len;
-    };
-    vec(struct line) lines = vecnew(struct line, ctx->alloc);
-    size_t min_indent = (size_t)-1;
-
-    for (size_t n = 0; p <= end; n++) {
-        const char *eol = line_end(p, end);
-        const char *s = p;
-        size_t len = (size_t)(eol - p);
-        while (len && s[len - 1] == '\n')
-            len--;
-
-        if (n == 0) {
-            while (len && (*s == ' ' || *s == '	')) {
-                s++;
-                len--;
-            }
-        } else {
-            const char *t = s;
-            size_t tl = len;
-            while (tl && (*t == ' ' || *t == '	')) {
-                t++;
-                tl--;
-            }
-            if (tl && *t == '*') {
-                s = t + 1;
-                len = tl - 1;
-                if (len && *s == ' ') {
-                    s++;
-                    len--;
-                }
-            }
-            size_t indent = 0;
-            while (indent < len && (s[indent] == ' ' || s[indent] == '	'))
-                indent++;
-            if (indent < len && indent < min_indent)
-                min_indent = indent;
-        }
-        struct line l = { s, len };
-        vecpush(lines, &l, 1);
-        p = eol + 1;
-    }
-
-    if (min_indent == (size_t)-1)
-        min_indent = 0;
-    if (nd_buf(ctx, out))
-        return ND_ENOMEM;
-    for (size_t i = 0; i < veclen(lines); i++) {
-        struct line l = vecget(lines, i);
-        if (i > 0) {
-            size_t cut = 0;
-            while (cut < min_indent && cut < l.len
-                   && (l.text[cut] == ' ' || l.text[cut] == '	'))
-                cut++;
-            l.text += cut;
-            l.len -= cut;
-            pstrcats(out, "\n", 1);
-        }
-        while (l.len
-               && (l.text[l.len - 1] == ' ' || l.text[l.len - 1] == '	'))
-            l.len--;
-        if (l.len)
-            pstrcats(out, l.text, l.len);
-    }
-    return ND_OK;
-}
-
 /* Splits cleaned text into keywords and content. */
 static int split_body(
     nd_ctx *ctx,
@@ -453,7 +353,7 @@ static int split_body(
     pstring_t *content
 ) {
     pstring_t cursor = *text;
-    bool fence = false;
+    nd_fence fence = { 0 };
     size_t line = loc.line;
 
     if (nd_buf(ctx, content))
@@ -462,19 +362,12 @@ static int split_body(
     while (pstrlen(&cursor) > 0) {
         const char *base = pstrbuf(&cursor);
         const char *end = base + pstrlen(&cursor);
-        const char *eol = line_end(base, end);
+        const char *eol = nd_line_end(base, end);
         pstring_t l = nd_slice(base, (size_t)(eol - base));
         pstring_t before = cursor;
 
-        pstring_t t = nd_trim(&l);
-        bool is_fence = pstrlen(&t) >= 3
-            && (memcmp(pstrbuf(&t), "```", 3) == 0
-                || memcmp(pstrbuf(&t), "~~~", 3) == 0);
-        if (is_fence)
-            fence = !fence;
-
         nd_loc here = { loc.file, line };
-        if (!fence && !is_fence
+        if (!nd_fence_line(&fence, base, pstrlen(&l))
             && nd_extract_keyword_line(ctx, here, &cursor, keywords) == ND_OK) {
             size_t used = pstrlen(&before) - pstrlen(&cursor);
             for (size_t i = 0; i < used; i++)
@@ -522,12 +415,14 @@ int nd_extract_comments(
     const char *path,
     const pstring_t *source,
     nd_settings *settings,
-    vec(nd_comment) out
+    vec(nd_comment) out,
+    vec(pstring_t) gaps
 ) {
     const char *base = pstrbuf(source);
     const char *end = base + pstrlen(source);
     const char *pos = base;
     const char *counted = base;
+    const char *gap = base; /* end of the last documented text */
     size_t line = 1;
 
     while (pos < end) {
@@ -555,9 +450,13 @@ int nd_extract_comments(
             break;
         }
 
+        pstring_t between = nd_slice(gap, (size_t)(open - gap));
+        vecpush(gaps, &between, 1);
+        gap = close + 2;
+
         pstring_t body = nd_slice(open + 3, (size_t)(close - open - 3));
         pstring_t cleaned, content;
-        if (clean_body(ctx, &body, &cleaned))
+        if (nd_comment_text(ctx, &body, &cleaned))
             return ND_ENOMEM;
 
         nd_comment comment;
@@ -589,6 +488,7 @@ int nd_extract_comments(
             pstring_t tail = nd_slice(pos, (size_t)(end - pos));
             pos += nd_extract_block(&tail, &block);
             comment.decl_block = block;
+            gap = pos;
         }
 
         if (comment.settings.custom_prototype != ND_PROTO_OFF
@@ -616,5 +516,7 @@ int nd_extract_comments(
 
         vecpush(out, &comment, 1);
     }
+    pstring_t tail = nd_slice(gap, (size_t)(end - gap));
+    vecpush(gaps, &tail, 1);
     return ND_OK;
 }

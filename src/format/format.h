@@ -29,26 +29,13 @@
 #include "args.h"
 #include "common.h"
 
-typedef int(nd_format_fn)(
-    nd_ctx *ctx, nd_document *doc, const nd_options *opts
-);
-
-typedef struct nd_format {
-    const char *name;      /* value of --format */
-    const char *extension; /* "json", "md", "html", "3" */
-    nd_format_fn *write;
-} nd_format;
-
 int nd_format_json(nd_ctx *ctx, nd_document *doc, const nd_options *opts);
 int nd_format_markdown(nd_ctx *ctx, nd_document *doc, const nd_options *opts);
 int nd_format_html(nd_ctx *ctx, nd_document *doc, const nd_options *opts);
 int nd_format_roff(nd_ctx *ctx, nd_document *doc, const nd_options *opts);
 
-/** Returns the format for `id` (never NULL for valid ids). */
-const nd_format *nd_format_get(enum nd_format_id id);
-
-/** Looks up a format by --format value; NULL if unknown. */
-const nd_format *nd_format_find(const char *name);
+/** Writes `doc` in the format selected by `opts`. */
+int nd_format_document(nd_ctx *ctx, nd_document *doc, const nd_options *opts);
 
 /* Helpers shared by the formats. */
 
@@ -65,6 +52,46 @@ int nd_format_footer(nd_ctx *ctx, const nd_options *opts, pstring_t *out);
 
 /** Document title: `--title`, else the only module's name, else "API reference". */
 pstring_t nd_format_title(nd_document *doc, const nd_options *opts);
+
+/** "function", "macro", "macro-function", ..., or "unknown". */
+const char *nd_kind_name(enum nd_decl_kind kind);
+
+/** Whether any parameter or member has a description. */
+bool nd_format_any_described(vec(nd_param_doc) items);
+
+/** Titled text shown after an entry's content; `text` may be empty. */
+typedef struct nd_section {
+    const char *title;
+    const char *man_title; /* as a section of a manual page */
+    const pstring_t *text;
+} nd_section;
+
+#define ND_SECTION_COUNT 5
+void nd_format_sections(const nd_entry *e, nd_section out[ND_SECTION_COUNT]);
+
+/** What is needed to link to entries from the page being written. */
+typedef struct nd_links {
+    nd_document *doc;
+    const char *extension; /* of the other pages, "html" */
+    bool split;            /* every module has its own page */
+    const nd_module *module;
+    const nd_entry *entry; /* never links to itself */
+} nd_links;
+
+/** Appends the anchor of an entry, unique within its page. */
+void nd_format_anchor(
+    const nd_links *links,
+    const nd_module *mod,
+    const nd_entry *e,
+    pstring_t *out
+);
+
+/** If the code span `code` names an entry (`foo` or `foo()`), appends the link
+    to it and returns true.
+*/
+bool nd_format_href(
+    const nd_links *links, const pstring_t *code, pstring_t *out
+);
 
 /** Entries of `mod` grouped for display: ungrouped first, then each group in
     order. Calls `fn` once per group (name is empty for the ungrouped one).

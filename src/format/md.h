@@ -14,11 +14,12 @@
     interface so output formats never look at md4c types:
 
     - blocks: paragraphs, headings, fenced and indented code, bullet and
-      numbered lists, block quotes, thematic breaks (tables are not enabled)
+      numbered lists, block quotes, thematic breaks, tables
     - inlines: `code`, *emphasis*, **strong**, [links](url), images
-    - raw HTML reaches `raw_html`; entities are decoded before `text`
+    - raw HTML reaches `raw_html`; entities are decoded before `text`,
+      also in URLs, which stay valid as long as `ctx`
 
-    Renderers implement `nd_md_vt`; events arrive in document order. Tight
+    Renderers implement all of `nd_md_vt`; events arrive in document order. Tight
     list items deliver their text directly, without paragraph events.
 */
 #ifndef NANODOC_MD_H
@@ -30,10 +31,23 @@ enum nd_md_block {
     ND_MD_PARAGRAPH,
     ND_MD_HEADING, /* level in arg */
     ND_MD_CODE,    /* info string in text on enter, lines as text */
-    ND_MD_LIST,    /* arg: 0 bullet, otherwise start number */
+    ND_MD_LIST,    /* arg: start number, or ND_MD_BULLET */
     ND_MD_ITEM,
     ND_MD_QUOTE,
     ND_MD_RULE,
+    ND_MD_TABLE,
+    ND_MD_ROW,
+    ND_MD_CELL, /* arg: nd_md_align, or-ed with ND_MD_HEADER */
+};
+
+#define ND_MD_BULLET (-1)
+#define ND_MD_HEADER 4
+
+enum nd_md_align {
+    ND_MD_DEFAULT,
+    ND_MD_LEFT,
+    ND_MD_CENTER,
+    ND_MD_RIGHT,
 };
 
 enum nd_md_span {

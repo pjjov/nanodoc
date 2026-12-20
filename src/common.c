@@ -12,18 +12,30 @@
 #include "args.h"
 
 #include <allocator_std.h>
-#include <cpolyfill/ctype.h>
 #include <stdio.h>
-#include <string.h>
 
 #include <pstring/pattern/pcre2.h>
+
+static void *memory_fn(
+    allocator_t *self, void *ptr, size_t old, size_t size, size_t zalign
+) {
+    nd_memory *memory = (nd_memory *)self;
+    if (ptr == (void *)self)
+        ptr = memory->inner;
+    void *out = allocator_call(memory->inner, ptr, old, size, zalign);
+    if (!out && size > 0)
+        memory->failed = true;
+    return out;
+}
 
 int nd_ctx_init(nd_ctx *ctx, const struct nd_options *opts) {
     if (!ctx)
         return ND_EINVAL;
     memset(ctx, 0, sizeof(*ctx));
     arena_allocator_init(&ctx->arena, &standard_allocator);
-    ctx->alloc = &ctx->arena.alloc;
+    nd_memory memory = { { &memory_fn }, &ctx->arena.alloc, false };
+    memcpy(&ctx->memory, &memory, sizeof(memory));
+    ctx->alloc = &ctx->memory.alloc;
     ctx->opts = opts;
     pf_cli_init(&ctx->cli, NULL);
 
@@ -43,18 +55,18 @@ void nd_ctx_free(nd_ctx *ctx) {
 }
 
 void nd_vwarn(nd_ctx *ctx, nd_loc loc, const char *fmt, va_list args) {
+    if (ctx->muted)
+        return;
     char message[1024];
     vsnprintf(message, sizeof(message), fmt, args);
     ctx->warnings++;
 
     if (loc.file && loc.line)
-        pf_cli_ecprintf(
-            &ctx->cli, 0, "%s:%zu: warning: %s\n", loc.file, loc.line, message
-        );
+        pf_cli_errorf(&ctx->cli, "%s:%zu: ", loc.file, loc.line);
     else if (loc.file)
-        pf_cli_ecprintf(&ctx->cli, 0, "%s: warning: %s\n", loc.file, message);
-    else
-        pf_cli_ecprintf(&ctx->cli, 0, "warning: %s\n", message);
+        pf_cli_errorf(&ctx->cli, "%s: ", loc.file);
+    pf_cli_ecprintf(&ctx->cli, PF_CLI_BOLD | PF_FG_MAGENTA, "warning:");
+    pf_cli_errorf(&ctx->cli, " %s\n", message);
 }
 
 void nd_warn(nd_ctx *ctx, nd_loc loc, const char *fmt, ...) {
@@ -88,16 +100,22 @@ const char *nd_cstr(nd_ctx *ctx, const pstring_t *s) {
     return buf;
 }
 
+iter_hash_t nd_hash(const void *item, void *user) {
+    const pstring_t *s = item;
+    (void)user;
+    return iter_hash_bytes(pstrbuf(s), pstrlen(s));
+}
+
+int nd_equal(const void *a, const void *b, void *user) {
+    (void)user;
+    return pstrequal(a, b);
+}
+
 pstring_t nd_trim(const pstring_t *s) {
-    const char *p = pstrbuf(s);
-    size_t len = pstrlen(s);
-    while (len && pf_isspace((unsigned char)*p)) {
-        p++;
-        len--;
-    }
-    while (len && pf_isspace((unsigned char)p[len - 1]))
-        len--;
-    return nd_slice(p, len);
+    /* a slice is only narrowed, its text is never moved */
+    pstring_t out = nd_slice(pstrbuf(s), pstrlen(s));
+    pstrstrip(&out, NULL);
+    return out;
 }
 
 int nd_printf(pstring_t *dst, const char *fmt, ...) {

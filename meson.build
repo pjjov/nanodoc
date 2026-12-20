@@ -18,9 +18,11 @@ pcre2_dep = dependency('libpcre2-8', required: true)
 sources = files(
   'src/main.c',
   'src/common.c',
+  'src/scan.c',
   'src/args.c',
   'src/extract.c',
   'src/parse.c',
+  'src/check.c',
   'src/transform.c',
   'src/format/format.c',
   'src/format/md.c',
@@ -34,6 +36,7 @@ exe = executable(
   'nanodoc',
   sources: sources,
   include_directories: include_directories('src'),
+  c_args: ['-DND_VERSION="@0@"'.format(meson.project_version())],
   dependencies: [
     allocator_t_dep,
     cpolyfill_dep,

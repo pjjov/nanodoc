@@ -8,7 +8,7 @@
 */
 
 #include "format.h"
-#include "transform.h"
+#include "scan.h"
 
 /* Layout of one entry:
 
@@ -26,10 +26,9 @@
 struct md_state {
     nd_ctx *ctx;
     const nd_options *opts;
-    nd_document *doc;
+    nd_links links;
     pstring_t *out;
-    int level;      /* heading level of groups */
-    bool qualified; /* anchors include the module id */
+    int level; /* heading level of groups */
 };
 
 static void heading(pstring_t *o, int level, const pstring_t *text, bool code) {
@@ -41,56 +40,162 @@ static void heading(pstring_t *o, int level, const pstring_t *text, bool code) {
         nd_printf(o, " %P\n\n", text);
 }
 
-static void anchor(
-    struct md_state *st, nd_module *mod, nd_entry *e, pstring_t *o
+/* Copies one line, turning code spans that name an entry into links. Spans
+   inside of a link text are left alone. */
+static void link_line(
+    struct md_state *st, const char *p, const char *end, pstring_t *out
 ) {
-    if (st->qualified)
-        nd_printf(o, "%P-%P", &mod->id, &e->id);
-    else
-        pstrcat(o, &e->id);
+    int brackets = 0;
+    while (p < end) {
+        if (*p == '\\' && p + 1 < end) {
+            nd_cat(out, p, 2);
+            p += 2;
+            continue;
+        }
+        if (*p != '`') {
+            brackets += (*p == '[') - (*p == ']');
+            pstrcatc(out, *p++);
+            continue;
+        }
+
+        size_t ticks = 0;
+        while (p + ticks < end && p[ticks] == '`')
+            ticks++;
+        const char *close = p + ticks;
+        size_t run = 0;
+        while (close < end) { /* a run of exactly as many backticks */
+            for (run = 0; close + run < end && close[run] == '`';)
+                run++;
+            if (run == ticks)
+                break;
+            close += run ? run : 1;
+        }
+        if (close >= end) {
+            nd_cat(out, p, ticks);
+            p += ticks;
+            continue;
+        }
+
+        pstring_t code = nd_slice(p + ticks, (size_t)(close - p) - ticks);
+        pstring_t href;
+        size_t whole = (size_t)(close - p) + ticks;
+        if (nd_buf(st->ctx, &href))
+            return;
+        if (brackets <= 0 && nd_format_href(&st->links, &code, &href)) {
+            pstrcatc(out, '[');
+            nd_cat(out, p, whole);
+            nd_printf(out, "](%P)", &href);
+        } else {
+            nd_cat(out, p, whole);
+        }
+        p += whole;
+    }
 }
 
-static void labeled(pstring_t *o, const char *label, const pstring_t *text) {
+/* Links code spans. Lines indented like a code block are copied as they are,
+   even though they could also belong to a list. */
+static int link_code(
+    struct md_state *st, const pstring_t *markdown, pstring_t *out
+) {
+    const char *p = pstrbuf(markdown);
+    const char *end = p + pstrlen(markdown);
+    nd_fence fence = { 0 };
+    if (nd_buf(st->ctx, out))
+        return ND_ENOMEM;
+    for (;;) {
+        const char *eol = nd_line_end(p, end);
+        size_t len = (size_t)(eol - p);
+        bool code = nd_fence_line(&fence, p, len) || (len && *p == '\t')
+            || (len >= 4 && memcmp(p, "    ", 4) == 0);
+        if (code)
+            nd_cat(out, p, len);
+        else
+            link_line(st, p, eol, out);
+        if (eol == end)
+            return ND_OK;
+        pstrcatc(out, '\n');
+        p = eol + 1;
+    }
+}
+
+/* Writes a block of comment text, with its headings below `level`. */
+static int write_text(struct md_state *st, const pstring_t *text, int level) {
+    pstring_t linked, shifted;
     if (nd_empty(text))
-        return;
-    nd_printf(o, "**%s**\n\n%P\n\n", label, text);
+        return ND_OK;
+    if (link_code(st, text, &linked)
+        || nd_format_shift_headings(st->ctx, &linked, level, &shifted))
+        return ND_ENOMEM;
+    nd_printf(st->out, "%P\n\n", &shifted);
+    return ND_OK;
+}
+
+static int labeled(
+    struct md_state *st, const char *label, const pstring_t *text
+) {
+    if (nd_empty(text))
+        return ND_OK;
+    nd_printf(st->out, "**%s**\n\n", label);
+    return write_text(st, text, 0);
+}
+
+static int definitions(
+    struct md_state *st, const char *label, vec(nd_param_doc) items
+) {
+    pstring_t *o = st->out;
+    if (!nd_format_any_described(items))
+        return ND_OK;
+    nd_printf(o, "**%s**\n\n", label);
+    for (size_t i = 0; i < veclen(items); i++) {
+        nd_param_doc *p = vecptr(items, i);
+        pstring_t text;
+        if (nd_empty(&p->description))
+            continue;
+        if (link_code(st, &p->description, &text))
+            return ND_ENOMEM;
+        nd_printf(o, "- `%P` \xE2\x80\x94 ", &p->name);
+        /* further lines are indented to stay in the list item */
+        const char *s = pstrbuf(&text);
+        for (size_t c = 0; c < pstrlen(&text); c++) {
+            pstrcatc(o, s[c]);
+            if (s[c] == '\n' && c + 1 < pstrlen(&text) && s[c + 1] != '\n')
+                pstrcats(o, "  ", 2);
+        }
+        pstrcatc(o, '\n');
+    }
+    pstrcatc(o, '\n');
+    return ND_OK;
 }
 
 static int write_entry(
     struct md_state *st, nd_module *mod, nd_entry *e, int level
 ) {
     pstring_t *o = st->out;
-    nd_printf(o, "<a id=\"");
-    anchor(st, mod, e, o);
-    nd_printf(o, "\"></a>\n\n");
+    int rc;
+    st->links.entry = e;
+    pstrcats(o, "<a id=\"", 0);
+    nd_format_anchor(&st->links, mod, e, o);
+    pstrcats(o, "\"></a>\n\n", 0);
     heading(o, level, &e->name, true);
 
     if (!nd_empty(&e->prototype))
         nd_printf(o, "```c\n%P\n```\n\n", &e->prototype);
 
-    if (!nd_empty(&e->content)) {
-        pstring_t shifted;
-        if (nd_format_shift_headings(st->ctx, &e->content, level, &shifted))
-            return ND_ENOMEM;
-        nd_printf(o, "%P\n\n", &shifted);
-    }
+    if ((rc = labeled(st, "Deprecated", &e->deprecated))
+        || (rc = write_text(st, &e->content, level))
+        || (rc = definitions(st, "Parameters", e->params))
+        || (rc = definitions(
+                st, e->kind == ND_DECL_ENUM ? "Values" : "Members", e->members
+            )))
+        return rc;
 
-    bool any = false;
-    for (size_t i = 0; i < veclen(e->params); i++)
-        any |= !nd_empty(&vecptr(e->params, i)->description);
-    if (any) {
-        nd_printf(o, "**Parameters**\n\n");
-        for (size_t i = 0; i < veclen(e->params); i++) {
-            nd_param_doc *p = vecptr(e->params, i);
-            if (nd_empty(&p->description))
-                continue;
-            nd_printf(o, "- `%P` \xE2\x80\x94 %P\n", &p->name, &p->description);
-        }
-        pstrcatc(o, '\n');
+    nd_section sections[ND_SECTION_COUNT];
+    nd_format_sections(e, sections);
+    for (size_t i = 0; i < ND_SECTION_COUNT; i++) {
+        if ((rc = labeled(st, sections[i].title, sections[i].text)))
+            return rc;
     }
-    labeled(o, "Returns", &e->returns);
-    labeled(o, "Errors", &e->errors);
-    labeled(o, "Throws", &e->throws);
+    st->links.entry = NULL;
     return ND_OK;
 }
 
@@ -118,12 +223,12 @@ static int group_cb(
     return ND_OK;
 }
 
-static int write_toc(struct md_state *st, nd_module *mod) {
+static void write_toc(struct md_state *st, nd_module *mod) {
     pstring_t *o = st->out;
     for (size_t i = 0; i < veclen(mod->entries); i++) {
         nd_entry *e = vecptr(mod->entries, i);
         nd_printf(o, "- [`%P`](#", &e->name);
-        anchor(st, mod, e, o);
+        nd_format_anchor(&st->links, mod, e, o);
         pstrcatc(o, ')');
         if (!nd_empty(&e->summary)) {
             pstring_t first;
@@ -133,104 +238,106 @@ static int write_toc(struct md_state *st, nd_module *mod) {
         pstrcatc(o, '\n');
     }
     pstrcatc(o, '\n');
-    return ND_OK;
 }
 
 static int write_module(
-    struct md_state *st,
-    nd_module *mod,
-    int level,
-    bool heading_wanted,
-    bool toc
+    struct md_state *st, nd_module *mod, int level, bool heading_wanted
 ) {
     pstring_t *o = st->out;
+    st->links.module = mod;
     if (heading_wanted) {
         nd_printf(o, "<a id=\"%P\"></a>\n\n", &mod->id);
         heading(o, level, &mod->name, false);
     }
-    if (!nd_empty(&mod->content)) {
-        pstring_t shifted;
-        if (nd_format_shift_headings(st->ctx, &mod->content, level, &shifted))
-            return ND_ENOMEM;
-        nd_printf(o, "%P\n\n", &shifted);
-    }
-    if (toc && veclen(mod->entries) > 1)
+    int rc = write_text(st, &mod->content, level);
+    if (rc)
+        return rc;
+    if (st->opts->toc && veclen(mod->entries) > 1)
         write_toc(st, mod);
     st->level = level + 1;
     return nd_format_each_group(st->ctx, mod, group_cb, st);
 }
 
-int nd_format_markdown(nd_ctx *ctx, nd_document *doc, const nd_options *opts) {
-    pstring_t out;
-    if (nd_buf(ctx, &out))
+static int write_module_file(struct md_state *st, nd_module *mod) {
+    pstring_t page, name;
+    if (nd_buf(st->ctx, &page) || nd_buf(st->ctx, &name))
         return ND_ENOMEM;
-    struct md_state st = { ctx, opts, doc, &out, 2, false };
-    pstring_t title = nd_format_title(doc, opts);
+    st->out = &page;
+    nd_format_header(st->ctx, st->opts, &page);
+    heading(&page, 1, &mod->name, false);
+    int rc = write_module(st, mod, 1, false);
+    if (rc)
+        return rc;
+    nd_format_footer(st->ctx, st->opts, &page);
+    nd_printf(&name, "%P.md", &mod->id);
+    return nd_format_write(
+        st->ctx, st->opts->output, nd_cstr(st->ctx, &name), &page
+    );
+}
+
+static int write_index_file(struct md_state *st, const pstring_t *title) {
+    nd_document *doc = st->links.doc;
+    pstring_t out;
+    if (nd_buf(st->ctx, &out))
+        return ND_ENOMEM;
+    nd_format_header(st->ctx, st->opts, &out);
+    heading(&out, 1, title, false);
+    for (size_t m = 0; m < veclen(doc->modules); m++) {
+        nd_module *mod = vecptr(doc->modules, m);
+        pstring_t summary;
+        if (nd_format_oneline(st->ctx, &mod->content, &summary))
+            return ND_ENOMEM;
+        nd_printf(&out, "- [%P](%P.md)", &mod->name, &mod->id);
+        if (!nd_empty(&summary))
+            nd_printf(&out, " \xE2\x80\x94 %P", &summary);
+        pstrcatc(&out, '\n');
+    }
+    pstrcatc(&out, '\n');
+    nd_format_footer(st->ctx, st->opts, &out);
+    return nd_format_write(st->ctx, st->opts->output, "index.md", &out);
+}
+
+static int write_single_file(struct md_state *st, const pstring_t *title) {
+    nd_document *doc = st->links.doc;
     size_t modules = veclen(doc->modules);
-    int rc;
-
-    if (opts->split) {
+    pstring_t out;
+    if (nd_buf(st->ctx, &out))
+        return ND_ENOMEM;
+    st->out = &out;
+    nd_format_header(st->ctx, st->opts, &out);
+    heading(&out, 1, title, false);
+    if (modules > 1 && st->opts->toc) {
         for (size_t m = 0; m < modules; m++) {
             nd_module *mod = vecptr(doc->modules, m);
-            pstring_t page;
-            if (nd_buf(ctx, &page))
-                return ND_ENOMEM;
-            st.out = &page;
-            nd_format_header(ctx, opts, &page);
-            heading(&page, 1, &mod->name, false);
-            if ((rc = write_module(&st, mod, 1, false, opts->toc)))
-                return rc;
-            nd_format_footer(ctx, opts, &page);
-
-            pstring_t name;
-            if (nd_buf(ctx, &name))
-                return ND_ENOMEM;
-            nd_printf(&name, "%P.md", &mod->id);
-            if ((rc = nd_format_write(
-                     ctx, opts->output, nd_cstr(ctx, &name), &page
-                 )))
-                return rc;
-        }
-
-        nd_format_header(ctx, opts, &out);
-        heading(&out, 1, &title, false);
-        for (size_t m = 0; m < modules; m++) {
-            nd_module *mod = vecptr(doc->modules, m);
-            pstring_t summary;
-            nd_format_oneline(ctx, &mod->content, &summary);
-            nd_printf(&out, "- [%P](%P.md)", &mod->name, &mod->id);
-            if (!nd_empty(&summary))
-                nd_printf(&out, " \xE2\x80\x94 %P", &summary);
-            pstrcatc(&out, '\n');
+            nd_printf(&out, "- [%P](#%P)\n", &mod->name, &mod->id);
         }
         pstrcatc(&out, '\n');
-        nd_format_footer(ctx, opts, &out);
-        return nd_format_write(ctx, opts->output, "index.md", &out);
     }
-
-    st.qualified = modules > 1;
-    nd_format_header(ctx, opts, &out);
-    heading(&out, 1, &title, false);
-
-    if (modules == 1) {
-        nd_module *mod = vecptr(doc->modules, 0);
-        if ((rc = write_module(&st, mod, 1, false, opts->toc)))
+    for (size_t m = 0; m < modules; m++) {
+        int rc = write_module(
+            st, vecptr(doc->modules, m), modules == 1 ? 1 : 2, modules > 1
+        );
+        if (rc)
             return rc;
-    } else {
-        if (opts->toc) {
-            for (size_t m = 0; m < modules; m++) {
-                nd_module *mod = vecptr(doc->modules, m);
-                nd_printf(&out, "- [%P](#%P)\n", &mod->name, &mod->id);
-            }
-            pstrcatc(&out, '\n');
-        }
-        for (size_t m = 0; m < modules; m++) {
-            if ((rc = write_module(
-                     &st, vecptr(doc->modules, m), 2, true, opts->toc
-                 )))
-                return rc;
-        }
     }
-    nd_format_footer(ctx, opts, &out);
-    return nd_format_write(ctx, NULL, opts->output, &out);
+    nd_format_footer(st->ctx, st->opts, &out);
+    return nd_format_write(st->ctx, NULL, st->opts->output, &out);
+}
+
+int nd_format_markdown(nd_ctx *ctx, nd_document *doc, const nd_options *opts) {
+    struct md_state st = {
+        .ctx = ctx,
+        .opts = opts,
+        .links = { .doc = doc, .extension = "md", .split = opts->split },
+    };
+    pstring_t title = nd_format_title(doc, opts);
+    if (!opts->split)
+        return write_single_file(&st, &title);
+
+    for (size_t m = 0; m < veclen(doc->modules); m++) {
+        int rc = write_module_file(&st, vecptr(doc->modules, m));
+        if (rc)
+            return rc;
+    }
+    return write_index_file(&st, &title);
 }

@@ -9,77 +9,67 @@
 
 #include "format.h"
 
+#include "scan.h"
+#include "transform.h"
+
 #include <errno.h>
 #include <stdio.h>
 
 #include <cpolyfill/ctype.h>
+#include <cpolyfill/errno.h>
 #include <cpolyfill/fs.h>
 
-static const nd_format formats[] = {
-    [ND_FORMAT_JSON] = { "json", "json", nd_format_json },
-    [ND_FORMAT_MARKDOWN] = { "md", "md", nd_format_markdown },
-    [ND_FORMAT_HTML] = { "html", "html", nd_format_html },
-    [ND_FORMAT_ROFF] = { "man", "3", nd_format_roff },
-};
-
-const nd_format *nd_format_get(enum nd_format_id id) { return &formats[id]; }
-
-const nd_format *nd_format_find(const char *name) {
-    if (!name)
-        return NULL;
-    if (strcmp(name, "markdown") == 0)
-        name = "md";
-    else if (strcmp(name, "roff") == 0)
-        name = "man";
-    for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
-        if (strcmp(formats[i].name, name) == 0)
-            return &formats[i];
+int nd_format_document(nd_ctx *ctx, nd_document *doc, const nd_options *opts) {
+    switch (opts->format) {
+    case ND_FORMAT_JSON:
+        return nd_format_json(ctx, doc, opts);
+    case ND_FORMAT_MARKDOWN:
+        return nd_format_markdown(ctx, doc, opts);
+    case ND_FORMAT_HTML:
+        return nd_format_html(ctx, doc, opts);
+    case ND_FORMAT_ROFF:
+        return nd_format_roff(ctx, doc, opts);
     }
-    return NULL;
+    return ND_EINVAL;
 }
 
-static int make_dirs(nd_ctx *ctx, const char *dir) {
-    pstring_t dirs = nd_lit(dir);
-    char *copy = (char *)nd_cstr(ctx, &dirs);
-    for (char *p = copy + 1; *p; p++) {
-        if (*p != '/')
-            continue;
-        *p = '\0';
-        if (pf_mkdir(copy, 0777) && errno != EEXIST)
-            return ND_EIO;
-        *p = '/';
-    }
-    if (pf_mkdir(copy, 0777) && errno != EEXIST)
+static int write_stdout(nd_ctx *ctx, const pstring_t *data) {
+    size_t size = pstrlen(data);
+    /* errors such as a full disk may only show up when flushing */
+    if (fwrite(pstrbuf(data), 1, size, stdout) != size || fflush(stdout)) {
+        nd_warn(
+            ctx, (nd_loc) { 0 }, "cannot write output: %s", strerror(errno)
+        );
         return ND_EIO;
+    }
     return ND_OK;
 }
 
 int nd_format_write(
     nd_ctx *ctx, const char *dir, const char *path, const pstring_t *data
 ) {
-    bool to_stdout = !dir && (!path || strcmp(path, "-") == 0);
-    if (to_stdout) {
-        fwrite(pstrbuf(data), 1, pstrlen(data), stdout);
-        return ferror(stdout) ? ND_EIO : ND_OK;
-    }
+    if (ctx->memory.failed)
+        return ND_ENOMEM; /* `data` may be incomplete */
+    if (!dir && (!path || strcmp(path, "-") == 0))
+        return write_stdout(ctx, data);
 
     pstring_t full;
     if (nd_buf(ctx, &full))
         return ND_ENOMEM;
     if (dir) {
-        if (make_dirs(ctx, dir)) {
+        int rc = pf_mkdirs(dir, 0777);
+        if (rc) {
             nd_warn(
                 ctx,
                 (nd_loc) { dir, 0 },
                 "cannot create directory: %s",
-                strerror(errno)
+                pf_strerror(rc)
             );
             return ND_EIO;
         }
         nd_printf(&full, "%s/", dir);
     }
-    if (path)
-        pstrcats(&full, path, 0);
+    pstrcats(&full, path, 0);
 
     const char *cpath = nd_cstr(ctx, &full);
     if (pstrwriteall(data, cpath)) {
@@ -113,6 +103,77 @@ pstring_t nd_format_title(nd_document *doc, const nd_options *opts) {
     if (doc->modules && veclen(doc->modules) == 1)
         return vecptr(doc->modules, 0)->name;
     return nd_lit("API reference");
+}
+
+const char *nd_kind_name(enum nd_decl_kind kind) {
+    switch (kind) {
+    case ND_DECL_FUNCTION:
+        return "function";
+    case ND_DECL_MACRO:
+        return "macro";
+    case ND_DECL_MACRO_FUNC:
+        return "macro-function";
+    case ND_DECL_STRUCT:
+        return "struct";
+    case ND_DECL_UNION:
+        return "union";
+    case ND_DECL_ENUM:
+        return "enum";
+    case ND_DECL_TYPEDEF:
+        return "typedef";
+    case ND_DECL_VARIABLE:
+        return "variable";
+    default:
+        return "unknown";
+    }
+}
+
+bool nd_format_any_described(vec(nd_param_doc) items) {
+    for (size_t i = 0; i < veclen(items); i++) {
+        if (!nd_empty(&vecptr(items, i)->description))
+            return true;
+    }
+    return false;
+}
+
+void nd_format_sections(const nd_entry *e, nd_section out[ND_SECTION_COUNT]) {
+    const nd_section sections[ND_SECTION_COUNT] = {
+        { "Returns", "Return value", &e->returns },
+        { "Errors", "Errors", &e->errors },
+        { "Throws", "Exceptions", &e->throws },
+        { "Since", "History", &e->since },
+        { "See also", "See also", &e->see_also },
+    };
+    memcpy(out, sections, sizeof(sections));
+}
+
+void nd_format_anchor(
+    const nd_links *links,
+    const nd_module *mod,
+    const nd_entry *e,
+    pstring_t *out
+) {
+    if (!links->split && veclen(links->doc->modules) > 1)
+        nd_printf(out, "%P-", &mod->id);
+    pstrcat(out, &e->id);
+}
+
+bool nd_format_href(
+    const nd_links *links, const pstring_t *code, pstring_t *out
+) {
+    pstring_t name = *code;
+    size_t n = pstrlen(code);
+    if (n > 2 && memcmp(pstrbuf(code) + n - 2, "()", 2) == 0)
+        name = nd_slice(pstrbuf(code), n - 2);
+
+    const nd_symbol *found = nd_document_find(links->doc, links->module, &name);
+    if (!found || found->entry == links->entry)
+        return false;
+    if (links->split && found->module != links->module)
+        nd_printf(out, "%P.%s", &found->module->id, links->extension);
+    pstrcatc(out, '#');
+    nd_format_anchor(links, found->module, found->entry, out);
+    return true;
 }
 
 int nd_format_each_group(
@@ -152,17 +213,14 @@ int nd_format_shift_headings(
         return ND_ENOMEM;
     const char *p = pstrbuf(markdown);
     const char *end = p + pstrlen(markdown);
-    bool fence = false;
+    nd_fence fence = { 0 };
     while (p < end) {
         const char *eol = memchr(p, '\n', (size_t)(end - p));
         size_t len = eol ? (size_t)(eol - p) : (size_t)(end - p);
         const char *t = p;
         while (t < p + len && *t == ' ')
             t++;
-        if (len >= 3
-            && (strncmp(t, "```", 3) == 0 || strncmp(t, "~~~", 3) == 0))
-            fence = !fence;
-        if (!fence && t < p + len && *t == '#') {
+        if (!nd_fence_line(&fence, p, len) && t < p + len && *t == '#') {
             size_t level = 0;
             while (t + level < p + len && t[level] == '#')
                 level++;

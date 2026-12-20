@@ -38,34 +38,11 @@ static void kstr(
     str(o, s);
 }
 
-static const char *kind_name(enum nd_decl_kind k) {
-    switch (k) {
-    case ND_DECL_FUNCTION:
-        return "function";
-    case ND_DECL_MACRO:
-        return "macro";
-    case ND_DECL_MACRO_FUNC:
-        return "macro-function";
-    case ND_DECL_STRUCT:
-        return "struct";
-    case ND_DECL_UNION:
-        return "union";
-    case ND_DECL_ENUM:
-        return "enum";
-    case ND_DECL_TYPEDEF:
-        return "typedef";
-    case ND_DECL_VARIABLE:
-        return "variable";
-    default:
-        return "unknown";
-    }
-}
-
 static void decl_json(pstring_t *o, int d, nd_decl *decl) {
     bool first = true;
     pstrcats(o, "{\n", 2);
     key(o, d + 1, "kind", &first);
-    nd_printf(o, "\"%s\"", kind_name(decl->kind));
+    nd_printf(o, "\"%s\"", nd_kind_name(decl->kind));
     kstr(o, d + 1, "name", &decl->name, &first);
     kstr(o, d + 1, "text", &decl->text, &first);
     kstr(o, d + 1, "return_type", &decl->return_type, &first);
@@ -109,7 +86,7 @@ static void entry_json(pstring_t *o, int d, nd_module *mod, nd_entry *e) {
     kstr(o, d + 1, "id", &e->id, &first);
     kstr(o, d + 1, "name", &e->name, &first);
     key(o, d + 1, "kind", &first);
-    nd_printf(o, "\"%s\"", kind_name(e->kind));
+    nd_printf(o, "\"%s\"", nd_kind_name(e->kind));
     key(o, d + 1, "group", &first);
     if (e->group >= 0)
         str(o, &vecptr(mod->groups, (size_t)e->group)->name);
@@ -154,6 +131,9 @@ static void entry_json(pstring_t *o, int d, nd_module *mod, nd_entry *e) {
     kstr(o, d + 1, "returns", &e->returns, &first);
     kstr(o, d + 1, "errors", &e->errors, &first);
     kstr(o, d + 1, "throws", &e->throws, &first);
+    kstr(o, d + 1, "deprecated", &e->deprecated, &first);
+    kstr(o, d + 1, "since", &e->since, &first);
+    kstr(o, d + 1, "see_also", &e->see_also, &first);
     pstrcatc(o, '\n');
     indent(o, d);
     pstrcatc(o, '}');

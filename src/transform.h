@@ -32,6 +32,21 @@
 
 #include "common.h"
 
+/** Initializes an empty document. */
+int nd_document_init(nd_ctx *ctx, nd_document *doc);
+
+/** Fills the symbol table once every file was added; `doc->modules` and their
+    entries must not change after this.
+*/
+int nd_document_index(nd_ctx *ctx, nd_document *doc);
+
+/** Finds the entry called `name`, preferring the one inside of `scope`. The
+    names of declaration variants work too. Returns `NULL` if there is none.
+*/
+const nd_symbol *nd_document_find(
+    nd_document *doc, const nd_module *scope, const pstring_t *name
+);
+
 /** Appends a module for one file (extract + parse + transform of its
     comments) to `doc`. Warnings never fail this function; I/O errors do.
 */
