@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--muted:#656d76;--line:#d0d7de;--code:#f6f8fa;--link:#0969da}@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--line:#30363d;--code:#161b22;--link:#58a6ff}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}a{color:var(--link)}.layout{display:flex;gap:2rem;max-width:80rem;margin:0 auto;padding:1rem}nav.toc{flex:0 0 16rem;position:sticky;top:1rem;align-self:flex-start;max-height:calc(100vh - 2rem);overflow:auto;font-size:.9rem}nav.toc ul{list-style:none;margin:0;padding-left:.8rem}nav.toc>ul{padding-left:0}main{flex:1;min-width:0}pre,code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}code{background:var(--code);padding:.1em .3em;border-radius:4px}pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:.8rem 1rem;overflow:auto}pre code{background:none;padding:0}section.entry{border-top:1px solid var(--line);padding-top:.5rem;margin-top:1.5rem}.kind{font-size:.7em;color:var(--muted);font-weight:400;margin-left:.5em}h3 a.anchor,h4 a.anchor{color:inherit;text-decoration:none}dl.params dt{font-weight:600;margin-top:.5rem}dl.params dd{margin:0 0 0 1.5rem}dl.params dd p{margin:.2rem 0}.label{font-weight:600;margin:.8rem 0 .2rem}a code{color:inherit}table{border-collapse:collapse}th,td{border:1px solid var(--line);padding:.3rem .6rem}@media(max-width:50rem){.layout{display:block}nav.toc{position:static;max-height:none}}
+
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc">
+<ul>
+<li><a href="#foo"><code>foo</code></a></li>
+<li><a href="#bar"><code>bar</code></a></li>
+<li><a href="#color"><code>color</code></a></li>
+<li><a href="#attributed"><code>attributed</code></a></li>
+</ul>
+</nav>
+<main>
+<h1>Features</h1>
+<p>See <a href="#foo"><code>foo()</code></a> and <a href="#bar"><code>bar</code></a>, <a href="http://x"><code>foo</code></a>, <a href="#foo"><code>foo</code></a>, <code>nope</code>.</p>
+<table>
+<tr><th style="text-align:left">Name</th><th style="text-align:right">N</th></tr>
+<tr><td style="text-align:left"><a href="#foo"><code>foo</code></a></td><td style="text-align:right">1</td></tr>
+<tr><td style="text-align:left">b <em>c</em></td><td style="text-align:right">2</td></tr>
+</table>
+<pre><code>`foo`
+```
+Returns: in code
+```
+</code></pre>
+<section class="entry" id="foo">
+<h2><a class="anchor" href="#foo"><code>foo</code></a><span class="kind">function</span></h2>
+<pre class="prototype"><code>void foo(void);</code></pre>
+<div class="label">Deprecated</div>
+<p>Avoid in new code.</p>
+<p>A foo like <code>foo</code>.</p>
+<ul>
+<li><p>one</p>
+<p>more</p>
+<ul>
+<li><p>nested</p>
+<pre><code class="language-c">code
+</code></pre>
+</li>
+<li><p>other</p>
+</li>
+</ul>
+</li>
+<li><p>two</p>
+</li>
+</ul>
+<ol start="0">
+<li>zero</li>
+<li>one</li>
+</ol>
+<p><img src="x.png" alt="a b c"></p>
+<blockquote>
+<p>quoted</p>
+</blockquote>
+<div class="label">Since</div>
+<p>1.2</p>
+<div class="label">See also</div>
+<p><a href="#bar"><code>bar</code></a>, <a href="http://w">web</a>, <a href="#color"><code>color()</code></a></p>
+</section>
+<section class="entry" id="bar">
+<h2><a class="anchor" href="#bar"><code>bar</code></a><span class="kind">struct</span></h2>
+<pre class="prototype"><code>struct bar {
+    int a;
+    int x, y[4];
+    struct { int z;  } in;
+    char c : 3;
+};</code></pre>
+<div class="label">Deprecated</div>
+<p>use <a href="#foo"><code>foo</code></a></p>
+<p>Pair.</p>
+<div class="label">Members</div>
+<dl class="params">
+<dt><code>a</code></dt>
+<dd><p>Before.</p>
+</dd>
+<dt><code>x</code></dt>
+<dd><p>Both,
+two lines</p>
+</dd>
+<dt><code>y</code></dt>
+<dd><p>Both,
+two lines</p>
+</dd>
+<dt><code>c</code></dt>
+<dd><p>bits</p>
+</dd>
+</dl>
+</section>
+<section class="entry" id="color">
+<h2><a class="anchor" href="#color"><code>color</code></a><span class="kind">enum</span></h2>
+<pre class="prototype"><code>enum color {
+    A,
+    B = 2,
+    C
+};</code></pre>
+<p>Colors.</p>
+<div class="label">Values</div>
+<dl class="params">
+<dt><code>A</code></dt>
+<dd><p>first</p>
+</dd>
+<dt><code>B</code></dt>
+<dd><p>second</p>
+</dd>
+<dt><code>C</code></dt>
+<dd><p>last</p>
+</dd>
+</dl>
+</section>
+<section class="entry" id="attributed">
+<h2><a class="anchor" href="#attributed"><code>attributed</code></a><span class="kind">function</span></h2>
+<pre class="prototype"><code>int attributed(int a) __attribute__((nonnull(1)));</code></pre>
+<p>Attributes are shown, but are not the name.</p>
+</section>
+</main>
+</div>
+</body>
+</html>

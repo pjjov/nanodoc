@@ -1,0 +1,148 @@
+'\" t
+.TH "FEATURES" "3"
+.SH NAME
+Features \- See foo() and bar, [foo](http://x), foo, nope.
+.SH DESCRIPTION
+.PP
+See \fBfoo()\fR and \fBbar\fR, \fBfoo\fR (http://x), \fBfoo\fR, \fBnope\fR.
+.PP
+.TS
+allbox;
+lb rb 
+l r .
+T{
+Name
+T}	T{
+N
+T}
+T{
+\fBfoo\fR
+T}	T{
+1
+T}
+T{
+b \fIc\fR
+T}	T{
+2
+T}
+.TE
+.PP
+.RS 4
+.nf
+`foo`
+```
+Returns: in code
+```
+.fi
+.RE
+.SH REFERENCE
+.SS foo
+.PP
+.nf
+\fBvoid foo(void);\fR
+.fi
+.PP
+\fBDeprecated\fR
+.PP
+Avoid in new code.
+.PP
+A foo like \fBfoo\fR.
+.IP \(bu 2
+one
+.IP "" 2
+more
+.RS 2
+.IP \(bu 2
+nested
+.RS 2
+.PP
+.RS 4
+.nf
+code
+.fi
+.RE
+.RE
+.IP \(bu 2
+other
+.RE
+.IP \(bu 2
+two
+.IP 0. 4
+zero
+.IP 1. 4
+one
+.PP
+a \fBb\fR \fBc\fR
+.RS 4
+.PP
+quoted
+.RE
+.PP
+\fBSince\fR
+.PP
+1.2
+.PP
+\fBSee also\fR
+.PP
+\fBbar\fR, web (http://w), \fBcolor()\fR
+.SS bar
+.PP
+.nf
+\fBstruct bar {
+    int a;
+    int x, y[4];
+    struct { int z;  } in;
+    char c : 3;
+};\fR
+.fi
+.PP
+\fBDeprecated\fR
+.PP
+use \fBfoo\fR
+.PP
+Pair.
+.PP
+\fBMembers\fR
+.TP
+\fIa\fR
+Before.
+.TP
+\fIx\fR
+Both,
+two lines
+.TP
+\fIy\fR
+Both,
+two lines
+.TP
+\fIc\fR
+bits
+.SS color
+.PP
+.nf
+\fBenum color {
+    A,
+    B = 2,
+    C
+};\fR
+.fi
+.PP
+Colors.
+.PP
+\fBValues\fR
+.TP
+\fIA\fR
+first
+.TP
+\fIB\fR
+second
+.TP
+\fIC\fR
+last
+.SS attributed
+.PP
+.nf
+\fBint attributed(int a) __attribute__((nonnull(1)));\fR
+.fi
+.PP
+Attributes are shown, but are not the name.

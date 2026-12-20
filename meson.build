@@ -48,11 +48,16 @@ exe = executable(
   install: true
 )
 
-foreach fmt : [['json', 'json'], ['md', 'md'], ['html', 'html'], ['man', '3']]
-  test(
-    'golden-' + fmt[0],
-    find_program('test/golden.sh'),
-    args: [exe, fmt[0], fmt[1]],
-    workdir: meson.project_source_root(),
-  )
+golden = find_program('test/golden.sh')
+foreach name : ['sample', 'features']
+  foreach fmt : [['json', 'json'], ['md', 'md'], ['html', 'html'], ['man', '3']]
+    test(
+      'golden-@0@-@1@'.format(name, fmt[0]),
+      golden,
+      args: [exe, fmt[0], fmt[1], name],
+      workdir: meson.project_source_root(),
+    )
+  endforeach
 endforeach
+
+test('regress', find_program('test/regress.sh'), args: [exe])

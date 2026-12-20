@@ -1,0 +1,125 @@
+{
+  "modules": [
+    {
+      "id": "features",
+      "name": "Features",
+      "path": "test/features.h",
+      "content": "See `foo()` and `bar`, [`foo`](http://x), ``foo``, `nope`.\n\n| Name | N |\n|:-----|--:|\n| `foo` | 1 |\n| b *c* | 2 |\n\n````\n`foo`\n```\nReturns: in code\n```\n````",
+      "groups": [],
+      "entries": [
+        {
+          "id": "foo",
+          "name": "foo",
+          "kind": "function",
+          "group": null,
+          "loc": {"file": "test/features.h", "line": 26},
+          "summary": "A foo like `foo`.",
+          "content": "A foo like `foo`.\n\n- one\n\n  more\n  - nested\n\n    ```c\n    code\n    ```\n  - other\n- two\n\n0. zero\n1. one\n\n![a **b** `c`](x.png)\n\n> quoted",
+          "prototype": "void foo(void);",
+          "decls": [
+            {
+              "kind": "function",
+              "name": "foo",
+              "text": "void foo(void);",
+              "return_type": "void",
+              "target": "",
+              "params": [],
+              "members": []
+            }
+          ],
+          "params": [],
+          "returns": "",
+          "errors": "",
+          "throws": "",
+          "deprecated": "Avoid in new code.",
+          "since": "1.2",
+          "see_also": "`bar`, [web](http://w), `color()`"
+        },
+        {
+          "id": "bar",
+          "name": "bar",
+          "kind": "struct",
+          "group": null,
+          "loc": {"file": "test/features.h", "line": 52},
+          "summary": "Pair.",
+          "content": "Pair.",
+          "prototype": "struct bar {\n    int a;\n    int x, y[4];\n    struct { int z;  } in;\n    char c : 3;\n};",
+          "decls": [
+            {
+              "kind": "struct",
+              "name": "bar",
+              "text": "struct bar {\n    int a;\n    int x, y[4];\n    struct { int z;  } in;\n    char c : 3;\n};",
+              "return_type": "",
+              "target": "bar",
+              "params": [],
+              "members": [{"name": "a", "type": "int", "value": "", "doc": "Before."}, {"name": "x", "type": "int", "value": "", "doc": "Both,\ntwo lines"}, {"name": "y", "type": "int[4]", "value": "", "doc": "Both,\ntwo lines"}, {"name": "in", "type": "struct { int z; }", "value": "", "doc": ""}, {"name": "c", "type": "char", "value": "", "doc": "bits"}]
+            }
+          ],
+          "params": [],
+          "returns": "",
+          "errors": "",
+          "throws": "",
+          "deprecated": "use `foo`",
+          "since": "",
+          "see_also": ""
+        },
+        {
+          "id": "color",
+          "name": "color",
+          "kind": "enum",
+          "group": null,
+          "loc": {"file": "test/features.h", "line": 65},
+          "summary": "Colors.",
+          "content": "Colors.",
+          "prototype": "enum color {\n    A,\n    B = 2,\n    C\n};",
+          "decls": [
+            {
+              "kind": "enum",
+              "name": "color",
+              "text": "enum color {\n    A,\n    B = 2,\n    C\n};",
+              "return_type": "",
+              "target": "color",
+              "params": [],
+              "members": [{"name": "A", "type": "", "value": "", "doc": "first"}, {"name": "B", "type": "", "value": "2", "doc": "second"}, {"name": "C", "type": "", "value": "", "doc": "last"}]
+            }
+          ],
+          "params": [],
+          "returns": "",
+          "errors": "",
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
+        },
+        {
+          "id": "attributed",
+          "name": "attributed",
+          "kind": "function",
+          "group": null,
+          "loc": {"file": "test/features.h", "line": 73},
+          "summary": "Attributes are shown, but are not the name.",
+          "content": "Attributes are shown, but are not the name.",
+          "prototype": "int attributed(int a) __attribute__((nonnull(1)));",
+          "decls": [
+            {
+              "kind": "function",
+              "name": "attributed",
+              "text": "int attributed(int a) __attribute__((nonnull(1)));",
+              "return_type": "int",
+              "target": "",
+              "params": [{"name": "a", "type": "int", "variadic": false}],
+              "members": []
+            }
+          ],
+          "params": [{"name": "a", "type": "int", "description": ""}],
+          "returns": "",
+          "errors": "",
+          "throws": "",
+          "deprecated": "",
+          "since": "",
+          "see_also": ""
+        }
+      ]
+    }
+  ]
+}

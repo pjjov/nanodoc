@@ -1,12 +1,18 @@
 #!/bin/sh
-# Usage: golden.sh NANODOC FORMAT EXT [--update]
-# Runs nanodoc on test/sample.h and compares with test/expected/sample.EXT.
+# Usage: golden.sh NANODOC FORMAT EXT [NAME] [--update]
+# Runs nanodoc on test/NAME.h (default: sample) and compares the output with
+# test/expected/NAME.EXT.
 set -e
-exe=$(realpath "$1") fmt=$2 ext=$3
+exe=$(realpath "$1") fmt=$2 ext=$3 name=sample
+shift 3
+if [ $# -gt 0 ] && [ "$1" != "--update" ]; then
+    name=$1
+    shift
+fi
 cd "$(dirname "$0")/.."
-out=$("$exe" -f "$fmt" --strict -k test/keywords.txt test/sample.h)
-if [ "$4" = "--update" ]; then
-    printf '%s\n' "$out" > "test/expected/sample.$ext"
+out=$("$exe" -f "$fmt" --strict -k test/keywords.txt "test/$name.h")
+if [ "$1" = "--update" ]; then
+    printf '%s\n' "$out" > "test/expected/$name.$ext"
     exit 0
 fi
-printf '%s\n' "$out" | diff -u "test/expected/sample.$ext" -
+printf '%s\n' "$out" | diff -u "test/expected/$name.$ext" -
