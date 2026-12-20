@@ -70,7 +70,7 @@ static set_hash_t hash_id(const void *a, void *user) {
 static int equal_id(const void *a, const void *b, void *user) {
     const struct idkey *x = a;
     (void)user;
-    return pstrequal(&x->id, &((const struct idkey *)b)->id) ? 0 : 1;
+    return pstrequal(&x->id, &((const struct idkey *)b)->id);
 }
 
 /* Makes `id` unique within `ids` by appending -2, -3, ... */
