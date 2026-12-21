@@ -47,6 +47,8 @@ nanodoc [options] header.h...
 | `--undocumented` | Warn about public declarations without documentation |
 | `--css=FILE`, `--[no-]toc` | HTML: extra CSS, table of contents |
 | `--synopsis` | Man: generate a SYNOPSIS section |
+| `--include-dir=DIR` | Man: show `#include` paths in SYNOPSIS relative to `DIR` (default: file name only) |
+| `--man-name=NAME` | Man: page name, with the title as its description (default: the title); not used with `--split` |
 | `--man-section`, `--man-source`, `--man-manual`, `--man-date` | Man page header fields |
 | `-q, --quiet`, `-v, --verbose`, `--color=WHEN` | Hide warnings, list processed files, colored messages |
 
@@ -56,6 +58,8 @@ Examples:
 nanodoc -f html -o docs/api.html include/foo.h
 nanodoc -f md -s -o docs/ include/*.h
 nanodoc -f man --synopsis -o foo.3 include/foo.h
+nanodoc -f man --synopsis --include-dir=include --man-name=foo-bar \
+    -o foo-bar.3 include/foo/bar.h      # #include <foo/bar.h>
 nanodoc -f json include/foo.h > api.json
 nanodoc --undocumented --strict -o /dev/null include/foo.h
 ```
