@@ -75,6 +75,36 @@ has heading '<h3>a <h5>x</h5> b</h3>'
 code quotes 0 "$exe" -f man --man-source 'a"b' ids.h
 has quotes '"a\(dqb"'
 
+# Include paths in SYNOPSIS are relative to --include-dir.
+mkdir -p inc/lib incl
+printf '/** Module: Some bars. */\n\n/** Bar. */\nint bar(void);\n' > inc/lib/bar.h
+cp inc/lib/bar.h incl/bar.h
+code include-default 0 "$exe" -f man --synopsis inc/lib/bar.h
+has include-default '#include <bar.h>'
+has include-default '.TH "SOME BARS."'
+for dir in inc ./inc/ inc/lib/..; do
+    code "include $dir" 0 "$exe" --strict -f man --synopsis \
+        --include-dir="$dir" ./inc//lib/bar.h
+    has "include $dir" '#include <lib/bar.h>'
+done
+code include-cwd 0 "$exe" --strict -f man --synopsis --include-dir=. inc/lib/bar.h
+has include-cwd '#include <inc/lib/bar.h>'
+code include-abs 0 "$exe" --strict -f man --synopsis \
+    --include-dir="$tmp/inc" "$tmp/inc/lib/bar.h"
+has include-abs '#include <lib/bar.h>'
+code include-split 0 "$exe" --strict -f man -s -o split --synopsis \
+    --include-dir=inc inc/lib/bar.h
+cp split/bar.3 out
+has include-split '#include <lib/bar.h>'
+code include-outside 1 "$exe" --strict -f man --synopsis --include-dir=inc incl/bar.h
+has include-outside "incl/bar.h: warning: not inside of 'inc'"
+has include-outside '#include <bar.h>'
+
+# --man-name names the page and keeps the title as the description.
+code man-name 0 "$exe" -f man --man-name=lib-bar inc/lib/bar.h
+has man-name '.TH "LIB\-BAR" "3"'
+has man-name 'lib\-bar \- Some bars.'
+
 # Man pages show the URL after the link text, which used to be freed memory
 # for URLs with entities.
 printf '/** See [a](http://x/?a&amp;b). */\nint f(void);\n' > url.h
