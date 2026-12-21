@@ -389,10 +389,49 @@ static void th(pstring_t *o, const pstring_t *name, const nd_options *opts) {
     pstrcatc(o, '\n');
 }
 
-static void include(pstring_t *o, nd_module *mod) {
-    size_t len;
-    const char *base = pf_path_basename(pstrbuf(&mod->path), &len);
-    pstring_t name = nd_slice(base, len);
+static char *normalize(nd_ctx *ctx, const char *path) {
+    size_t size = strlen(path) + 2; /* an empty path becomes "." */
+    char *buf = allocate(ctx->alloc, size);
+    if (!buf || pf_path_normalize(buf, size, path) < 0)
+        return NULL;
+    for (char *c = buf; *c; c++) {
+        if (pf_path_is_sep((unsigned char)*c))
+            *c = '/';
+    }
+    return buf;
+}
+
+/* Path of the header relative to --include-dir, or NULL if it's not there. */
+static const char *include_path(
+    nd_ctx *ctx, const nd_options *opts, nd_module *mod
+) {
+    const char *dir = normalize(ctx, opts->include_dir);
+    const char *path = normalize(ctx, nd_cstr(ctx, &mod->path));
+    if (!dir || !path)
+        return NULL;
+    if (strcmp(dir, ".") == 0) {
+        bool outside = pf_path_is_absolute(path)
+            || strncmp(path, "../", 3) == 0;
+        return outside ? NULL : path;
+    }
+    size_t len = strlen(dir);
+    if (strncmp(path, dir, len) != 0)
+        return NULL;
+    if (dir[len - 1] == '/') /* a root */
+        return path + len;
+    return path[len] == '/' ? path + len + 1 : NULL;
+}
+
+static void include(
+    nd_ctx *ctx, const nd_options *opts, pstring_t *o, nd_module *mod
+) {
+    const char *path = NULL;
+    size_t len = 0;
+    if (opts->include_dir && (path = include_path(ctx, opts, mod)))
+        len = strlen(path);
+    if (!path)
+        path = pf_path_basename(pstrbuf(&mod->path), &len);
+    pstring_t name = nd_slice(path, len);
     pstrcats(o, "\\fB#include <", 0);
     put(o, &name);
     pstrcats(o, ">\\fR\n", 0);
@@ -558,7 +597,7 @@ static int write_entry_page(
     if (opts->synopsis) {
         sh(&page, "Synopsis");
         pstrcats(&page, ".nf\n", 0);
-        include(&page, mod);
+        include(ctx, opts, &page, mod);
         pstrcats(&page, ".fi\n", 0);
         if (!nd_empty(&e->prototype))
             prototype(&page, &e->prototype);
@@ -575,10 +614,22 @@ static int write_entry_page(
 }
 
 static void single_name(
-    nd_ctx *ctx, pstring_t *o, nd_document *doc, const pstring_t *title
+    nd_ctx *ctx,
+    const nd_options *opts,
+    pstring_t *o,
+    nd_document *doc,
+    const pstring_t *title
 ) {
     pstring_t summary = { 0 };
     sh(o, "Name");
+    if (opts->man_name) { /* the title describes the page */
+        pstring_t name = nd_lit(opts->man_name);
+        put(o, &name);
+        pstrcats(o, " \\- ", 0);
+        put_plain(o, title);
+        pstrcatc(o, '\n');
+        return;
+    }
     put(o, title);
     if (veclen(doc->modules) > 0)
         nd_format_oneline(ctx, &vecptr(doc->modules, 0)->content, &summary);
@@ -589,11 +640,13 @@ static void single_name(
     pstrcatc(o, '\n');
 }
 
-static void single_synopsis(pstring_t *o, nd_document *doc) {
+static void single_synopsis(
+    nd_ctx *ctx, const nd_options *opts, pstring_t *o, nd_document *doc
+) {
     sh(o, "Synopsis");
     pstrcats(o, ".nf\n", 0);
     for (size_t m = 0; m < veclen(doc->modules); m++)
-        include(o, vecptr(doc->modules, m));
+        include(ctx, opts, o, vecptr(doc->modules, m));
     pstrcats(o, ".fi\n", 0);
     for (size_t m = 0; m < veclen(doc->modules); m++) {
         nd_module *mod = vecptr(doc->modules, m);
@@ -631,10 +684,11 @@ static int write_single_page(
         return ND_ENOMEM;
     pstring_t title = nd_format_title(doc, opts);
     nd_format_header(ctx, opts, &out);
-    th(&out, &title, opts);
-    single_name(ctx, &out, doc, &title);
+    pstring_t name = opts->man_name ? nd_lit(opts->man_name) : title;
+    th(&out, &name, opts);
+    single_name(ctx, opts, &out, doc, &title);
     if (opts->synopsis)
-        single_synopsis(&out, doc);
+        single_synopsis(ctx, opts, &out, doc);
     int rc = single_description(ctx, &out, doc);
 
     struct group_state gs = { ctx, opts, &out };
@@ -647,10 +701,23 @@ static int write_single_page(
 }
 
 int nd_format_roff(nd_ctx *ctx, nd_document *doc, const nd_options *opts) {
+    size_t modules = veclen(doc->modules);
+    for (size_t m = 0; opts->synopsis && opts->include_dir && m < modules;
+         m++) {
+        nd_module *mod = vecptr(doc->modules, m);
+        const char *path = nd_cstr(ctx, &mod->path);
+        if (!include_path(ctx, opts, mod))
+            nd_warn(
+                ctx,
+                (nd_loc) { path, 0 },
+                "not inside of '%s'",
+                opts->include_dir
+            );
+    }
+
     if (!opts->split)
         return write_single_page(ctx, doc, opts);
 
-    size_t modules = veclen(doc->modules);
     for (size_t m = 0; m < modules; m++) {
         nd_module *mod = vecptr(doc->modules, m);
         for (size_t i = 0; i < veclen(mod->entries); i++) {

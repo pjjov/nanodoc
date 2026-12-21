@@ -58,6 +58,8 @@ typedef struct nd_options {
 
     /* ROFF */
     bool synopsis;           /* --synopsis: generate a SYNOPSIS section */
+    const char *include_dir; /* --include-dir: #include paths start here */
+    const char *man_name;    /* --man-name: page name, unless `split` */
     const char *man_section; /* --man-section, default "3" */
     const char *man_source;  /* --man-source, e.g. "libfoo 1.2" */
     const char *man_manual;  /* --man-manual, e.g. "libfoo manual" */

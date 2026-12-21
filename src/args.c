@@ -55,6 +55,10 @@ static int on_item(pf_argparser_t *p, void *user) {
     } else if (pf_option_bool(p, "synopsis", 0, &o->synopsis)) {
     } else if (pf_option_bool(p, "strict", 0, &o->strict)) {
     } else if (pf_option_bool(p, "undocumented", 0, &o->undocumented)) {
+    } else if (pf_option_string(p, "include-dir", 0, &str)) {
+        o->include_dir = str;
+    } else if (pf_option_string(p, "man-name", 0, &str)) {
+        o->man_name = str;
     } else if (pf_option_string(p, "man-section", 0, &str)) {
         o->man_section = str;
     } else if (pf_option_string(p, "man-source", 0, &str)) {
@@ -117,6 +121,16 @@ static void print_usage(nd_ctx *ctx, pf_argparser_t *p) {
 
     pf_cli_help_section(c, "Manual pages");
     pf_cli_help_definition(c, "    --synopsis", "Generate a SYNOPSIS section.");
+    pf_cli_help_definition(
+        c,
+        "    --include-dir=DIR",
+        "Show #include paths relative to DIR (default: file name only)."
+    );
+    pf_cli_help_definition(
+        c,
+        "    --man-name=NAME",
+        "Page name (default: the title); not used with --split."
+    );
     pf_cli_help_definition(
         c, "    --man-section=N", "Manual section (default: 3)."
     );
